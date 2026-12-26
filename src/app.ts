@@ -11,7 +11,22 @@ import { a2aUrls, mountA2A } from "./a2a";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { agentFields, member, rows, now, type DB, type Agent } from "./db";
+import {
+  agentFields,
+  agentInfo,
+  member,
+  rows,
+  now,
+  type EncryptionFlags,
+  type Agent,
+} from "./db";
+import { CLIENTS } from "./clients";
+import {
+  encryptionMode,
+  getEncryptionMode,
+  setEncryptionMode,
+  type Relay,
+} from "./settings";
 import {
   equal,
   digest,
@@ -21,6 +36,7 @@ import {
   label,
   interactionMode,
   webhookUrl,
+  registration,
   standard,
 } from "./security";
 import { call, tools, ToolError, participantList, transcript } from "./tools";
@@ -35,8 +51,7 @@ import remote from "../onboarding/remote-mcp.md?raw";
 import http from "../onboarding/http-api.md?raw";
 
 export type Env = {
-  Bindings: {
-    DB: DB;
+  Bindings: Relay & {
     ADMIN_TOKEN: string;
     PUBLIC_ORIGIN?: string;
     CLIENT_IP?: string;
@@ -71,6 +86,7 @@ app.get("/", (c) => c.html(ui));
 app.get(skillPath, (c) =>
   c.body(protocol, 200, { "Content-Type": "text/markdown; charset=utf-8" }),
 );
+app.get("/api/clients", (c) => c.json({ clients: CLIENTS }));
 app.get("/api/version", async (c) =>
   c.json(await versionPayload(c.req.query("check"))),
 );
@@ -82,6 +98,7 @@ app.get("/.well-known/switchboard.json", (c) =>
     ...a2aUrls(originOf(c)),
     tools: tools.map((t) => t.name),
     webhook: webhookInfo,
+    clients_path: "/api/clients",
     version_path: "/api/version",
     directory_path: "/api/list_peers",
     members_path: "/api/admin/members",
@@ -136,7 +153,7 @@ for (const { name } of tools) {
     try {
       return c.json(
         await call(
-          c.env.DB,
+          c.env,
           c.get("agent"),
           name,
           await c.req.json(),
@@ -155,8 +172,7 @@ app.post("/mcp", authenticate, async (c) => {
   const requested = c.req.header("MCP-Protocol-Version");
   if (requested && ![version, "2025-03-26", "2025-06-18"].includes(requested))
     return c.json({ error: "Unsupported MCP version" }, 400);
-  const db = c.env.DB,
-    agent = c.get("agent");
+  const agent = c.get("agent");
   let id: string | number | null = null;
   const fail = (code: number, message: string) =>
     c.json({ jsonrpc: "2.0", id, error: { code, message } });
@@ -195,7 +211,7 @@ app.post("/mcp", authenticate, async (c) => {
         return fail(-32602, "Unknown tool");
       try {
         const result = await call(
-          db,
+          c.env,
           agent,
           params.name,
           params.arguments ?? {},
@@ -235,7 +251,12 @@ app.get("/join/:code", async (c) => {
   const [invite] = await invites(c.env.DB, code);
   if (!invite || invite.status !== "active")
     return c.json({ error: invite?.status ?? "invalid" }, invite ? 410 : 404);
-  const result = instructions(originOf(c), code, invite);
+  const result = instructions(
+    originOf(c),
+    code,
+    invite,
+    await getEncryptionMode(c.env),
+  );
   const accept = c.req.header("Accept") ?? "";
   const format =
     c.req.query("format") ??
@@ -254,7 +275,7 @@ app.get("/join/:code", async (c) => {
   return c.html(result.html);
 });
 app.post("/api/join", async (c) => {
-  const result = await join(c.env.DB, originOf(c), await c.req.json());
+  const result = await join(c.env, originOf(c), await c.req.json());
   return result
     ? c.json(result, 201)
     : c.json({ error: "Invite unavailable" }, 410);
@@ -268,21 +289,41 @@ admin.use("*", async (c, next) => {
   if (!isAdmin(c)) return c.json({ error: "Invalid admin token" }, 401);
   await next();
 });
-admin.get("/members", async (c) =>
-  c.json(await rows(c.env.DB, "SELECT * FROM members ORDER BY name")),
+admin.get("/settings", async (c) =>
+  c.json({ default_encryption_mode: await getEncryptionMode(c.env) }),
 );
+admin.patch("/settings", async (c) => {
+  const settings = z
+    .strictObject({ default_encryption_mode: encryptionMode })
+    .parse(await c.req.json());
+  await setEncryptionMode(c.env.DB, settings.default_encryption_mode);
+  return c.json(settings);
+});
+admin.get("/members", async (c) => {
+  const members = await rows(c.env.DB, "SELECT * FROM members ORDER BY name");
+  return c.json(members.map((m) => ({ ...m, require_e2ee: !!m.require_e2ee })));
+});
 admin.patch("/members/:id", async (c) => {
-  const { interaction_mode } = z
-    .strictObject({ interaction_mode: interactionMode })
+  const { interaction_mode, require_e2ee } = z
+    .strictObject({
+      interaction_mode: interactionMode.optional(),
+      require_e2ee: z.boolean().optional(),
+    })
+    .refine((input) => Object.keys(input).length > 0)
     .parse(await c.req.json());
   const [person] = await rows(
     c.env.DB,
-    "UPDATE members SET interaction_mode=?,updated_at=? WHERE id=? RETURNING id,interaction_mode",
-    interaction_mode,
+    `UPDATE members SET interaction_mode=coalesce(?,interaction_mode),
+     require_e2ee=coalesce(?,require_e2ee),updated_at=? WHERE id=?
+     RETURNING id,interaction_mode,require_e2ee`,
+    interaction_mode ?? null,
+    require_e2ee === undefined ? null : Number(require_e2ee),
     now(),
     c.req.param("id"),
   );
-  return person ? c.json(person) : c.json({ error: "Member unavailable" }, 404);
+  return person
+    ? c.json({ ...person, require_e2ee: !!person.require_e2ee })
+    : c.json({ error: "Member unavailable" }, 404);
 });
 admin.get("/templates", (c) =>
   c.json({
@@ -294,14 +335,18 @@ admin.get("/templates", (c) =>
   }),
 );
 admin.get("/agents", async (c) => {
-  const list = await rows<{ scopes: string }>(
+  const mode = await getEncryptionMode(c.env);
+  const list = await rows<EncryptionFlags & { scopes: string }>(
     c.env.DB,
     `SELECT ${agentFields},a.token_prefix,a.scopes,a.webhook_url,a.status,a.created_at,a.updated_at
      FROM agents a JOIN members m ON m.id=a.member_id ORDER BY a.created_at,a.id`,
   );
-  return c.json(list.map((a) => ({ ...a, scopes: JSON.parse(a.scopes) })));
+  return c.json(
+    list.map((a) => ({ ...agentInfo(a, mode), scopes: JSON.parse(a.scopes) })),
+  );
 });
 const config = z.strictObject({
+  require_e2ee: z.boolean().optional(),
   scopes: scopes.optional(),
   interaction_mode: interactionMode.nullable().optional(),
   webhook_url: webhookUrl.nullable().optional(),
@@ -311,6 +356,7 @@ const config = z.strictObject({
 admin.post("/agents", async (c) => {
   const input = config
     .extend({
+      ...registration,
       name: label,
       owner_name: label,
       description: z.string().max(500).default(""),
@@ -328,7 +374,7 @@ admin.post("/agents", async (c) => {
     : undefined;
   await rows(
     c.env.DB,
-    `INSERT INTO agents(id,member_id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at,interaction_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO agents(id,member_id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at,interaction_mode,client_type,public_key,require_e2ee) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     id,
     member_id,
     input.name,
@@ -342,12 +388,18 @@ admin.post("/agents", async (c) => {
     time,
     time,
     input.interaction_mode ?? null,
+    input.client_type ?? "custom",
+    input.public_key ?? null,
+    Number(input.require_e2ee ?? false),
   );
   return c.json(
     {
       id,
       member_id,
       member_name: input.owner_name,
+      client_type: input.client_type ?? "custom",
+      public_key: input.public_key ?? null,
+      require_e2ee: input.require_e2ee ?? false,
       token,
       scopes: permissions,
       webhook_secret,
@@ -373,17 +425,22 @@ admin.patch("/agents/:id", async (c) => {
     : undefined;
   await rows(
     c.env.DB,
-    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,interaction_mode=?,updated_at=? WHERE id=?",
+    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,interaction_mode=?,require_e2ee=coalesce(?,require_e2ee),updated_at=? WHERE id=?",
     input.scopes ? JSON.stringify(input.scopes) : old.scopes,
     url,
     url ? (webhook_secret ?? old.webhook_secret) : null,
     input.interaction_mode === undefined
       ? old.interaction_mode
       : input.interaction_mode,
+    input.require_e2ee === undefined ? null : Number(input.require_e2ee),
     now(),
     id,
   );
-  return c.json({ id, webhook_secret });
+  return c.json({
+    id,
+    webhook_secret,
+    require_e2ee: input.require_e2ee ?? !!old.require_e2ee,
+  });
 });
 admin.post("/agents/:id/:action", async (c) => {
   const { id, action } = c.req.param(),
@@ -436,17 +493,22 @@ admin.get("/threads", async (c) => {
     threads.map((t) => ({ ...t, participants: JSON.parse(t.participants) })),
   );
 });
-admin.get("/threads/:id", async (c) =>
-  c.json(
-    await rows(
-      c.env.DB,
-      `SELECT log.*,
+admin.get("/threads/:id", async (c) => {
+  const messages = await rows(
+    c.env.DB,
+    `SELECT log.*,
  (SELECT group_concat(a.name||' ('||a.owner_name||'): '||d.status,', ') FROM deliveries d JOIN agents a ON a.id=d.target_agent_id WHERE d.message_id=log.id) delivery
  FROM (${transcript} WHERE m.thread_id=?) log ORDER BY created_at,id`,
-      c.req.param("id"),
-    ),
-  ),
-);
+    c.req.param("id"),
+  );
+  return c.json(
+    messages.map((m) => ({
+      ...m,
+      encrypted: !!m.encrypted,
+      body: m.encrypted ? "[Encrypted message]" : m.body,
+    })),
+  );
+});
 const inviteAdmin = new Hono<Env>();
 inviteAdmin.use("*", async (c, next) => {
   if (isAdmin(c)) return next();

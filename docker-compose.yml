@@ -9,6 +9,7 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN first}
+      DEFAULT_ENCRYPTION_MODE: ${DEFAULT_ENCRYPTION_MODE:-plaintext}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     volumes:
       - relay:/data

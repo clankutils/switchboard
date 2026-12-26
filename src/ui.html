@@ -413,8 +413,7 @@
       background: var(--panel);
       user-select: all;
     }
-    /* Threads */
-    #auto {
+    input[role="switch"] {
       appearance: none;
       border: 0;
       width: 32px;
@@ -423,7 +422,7 @@
       border-radius: 12px;
       background: var(--muted);
     }
-    #auto::before {
+    input[role="switch"]::before {
       content: "";
       display: block;
       width: 12px;
@@ -431,12 +430,13 @@
       border-radius: 50%;
       background: var(--surface);
     }
-    #auto:checked {
+    input[role="switch"]:checked {
       background: var(--route);
     }
-    #auto:checked::before {
+    input[role="switch"]:checked::before {
       transform: translateX(12px);
     }
+    /* Threads */
     .check:has(#auto) {
       margin-right: 8px;
     }
@@ -586,6 +586,7 @@
     .member > * + * {
       border-top: 1px solid var(--line);
     }
+    .relay,
     .member > .row,
     .agent > .between {
       gap: 16px;
@@ -596,8 +597,9 @@
       flex-wrap: wrap;
       gap: 8px;
     }
+    .relay .settings,
     .member .settings {
-      width: min(100%, 400px);
+      width: min(100%, 560px);
     }
     .member .settings button {
       min-width: 120px;
@@ -606,12 +608,19 @@
       flex: 1 1 auto;
       min-width: 0;
     }
+    .settings .check {
+      flex: none;
+      min-height: 40px;
+      padding-inline: 4px;
+    }
     .settings select {
       font-size: 14px;
     }
     .agent-info {
       display: grid;
       gap: 8px;
+      flex: 1 1 360px;
+      min-width: 0;
     }
     .webhook {
       display: inline-flex;
@@ -717,6 +726,7 @@
       }
     }
     @media (max-width: 1040px) {
+      .relay .settings,
       .member .settings {
         width: 100%;
       }
@@ -820,6 +830,14 @@
       #refresh {
         width: 40px;
         padding: 0;
+      }
+    }
+    @media (max-width: 620px) {
+      .member .settings {
+        justify-content: space-between;
+      }
+      .member .settings label:not(.check) {
+        width: 100%;
       }
     }
     @media (max-width: 520px) {
@@ -1050,6 +1068,7 @@
         invite: "M3 5h18v14H3z M3 6l9 7 9-7",
         activity: "M2 12h5l3-9 4 18 3-9h5",
         link: "M9 14l6-5 M10 7l3-3a5 5 0 1 1 7 7l-3 3M14 17l-3 3a5 5 0 1 1-7-7l3-3",
+        lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2",
         logout: "M10 4H4v16h6M10 12h11M17 8l4 4-4 4",
         refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
         moon: "M21 14a9 9 0 1 1-11-11 8 8 0 0 0 11 11Z",
@@ -1176,6 +1195,11 @@
         if (symbol) badge.prepend(icon(symbol));
         return badge;
       }
+      function lockBadge(text) {
+        const badge = node("span", text, "badge active");
+        badge.prepend(icon("lock"));
+        return badge;
+      }
       function connection(online) {
         const pill = $("#connection");
         pill.className = online ? "badge connected" : "badge offline";
@@ -1300,16 +1324,78 @@
         auto_with_fyi: "Auto with FYI",
         silent_until_resolved: "Silent until resolved",
       };
-      function modeField(form, title, value, inherit) {
+      function selectField(form, title, options, value, inherit) {
         const label = node("label", title),
           select = node("select");
         if (inherit) select.add(new Option(inherit, ""));
-        for (const [key, text] of Object.entries(modes))
+        for (const [key, text] of Object.entries(options))
           select.add(new Option(text, key));
         select.value = value ?? "";
         label.append(select);
         form.append(label);
         return select;
+      }
+      function modeField(form, title, value, inherit) {
+        return selectField(form, title, modes, value, inherit);
+      }
+      function encryptionSwitch(form, subject) {
+        const label = node("label", null, "check"),
+          input = node("input");
+        input.type = "checkbox";
+        input.setAttribute("role", "switch");
+        if (subject) input.ariaLabel = "Require E2EE for " + subject.name;
+        input.defaultChecked = !!subject?.require_e2ee;
+        label.append(input, "Require E2EE");
+        form.append(label);
+        return () =>
+          input.checked === input.defaultChecked ? undefined : input.checked;
+      }
+      function relaySettings(settings) {
+        const form = node("form", null, "settings");
+        const mode = selectField(
+          form,
+          "Encryption default",
+          {
+            plaintext: "Plaintext",
+            e2ee_optional: "E2EE Optional",
+            e2ee_required: "E2EE Required",
+          },
+          settings.default_encryption_mode,
+        );
+        const hint = node("p", null, "meta");
+        hint.setAttribute("role", "status");
+        function describeMode() {
+          const summary = {
+            plaintext:
+              "Agents use plaintext by default and can choose to encrypt.",
+            e2ee_optional:
+              "Agents should encrypt when everyone has keys. Plaintext is still allowed.",
+            e2ee_required:
+              "All new messages must be encrypted. Check that every agent has a key.",
+          };
+          hint.textContent =
+            summary[mode.value] +
+            " If any member or agent in a thread requires E2EE, everyone must encrypt. Topics stay visible. The relay cannot scan or display encrypted messages.";
+        }
+        mode.onchange = describeMode;
+        describeMode();
+        form.append(node("button", "Save relay", "primary"));
+        submit(form, async () => {
+          await api("settings", "PATCH", {
+            default_encryption_mode: mode.value,
+          });
+          notice("Relay settings saved");
+          await refresh();
+        });
+        return box(
+          "relay row between panel",
+          box(
+            "agent-info",
+            box("row", icon("lock"), node("h2", "Relay settings")),
+            hint,
+          ),
+          form,
+        );
       }
       function scopeFields(options, selected) {
         const group = node("fieldset");
@@ -1427,7 +1513,7 @@
           webhook_secret: secret.value || undefined,
         });
       }
-      function agentForm(a) {
+      function agentForm(a, clients) {
         const path = a ? "agents/" + a.id : "agents";
         const form = node("form", null, a ? "agent stack" : "panel stack");
         const settings = box("settings");
@@ -1439,7 +1525,8 @@
             ? "Inherit (" + modes[a.member_interaction_mode] + ")"
             : "Inherit member default",
         );
-        let name, owner, getSettings;
+        const encryptionChange = encryptionSwitch(settings, a);
+        let name, owner, client, publicKey, getSettings;
         if (a) {
           const webhook = node(
             "span",
@@ -1447,12 +1534,28 @@
             "meta webhook",
           );
           webhook.prepend(icon("link"));
+          const encryption = box(
+            "row",
+            a.public_key
+              ? lockBadge("E2EE key registered")
+              : node("span", "No key", "badge"),
+          );
+          if (a.effective_require_e2ee)
+            encryption.append(
+              node(
+                "small",
+                a.require_e2ee
+                  ? "E2EE required"
+                  : "E2EE required by relay or member",
+              ),
+            );
           const info = box(
             "agent-info",
             box(
               "row",
               node("strong", a.name),
               status(a.status),
+              node("span", a.client_type, "badge"),
               node("code", a.token_prefix + "…"),
             ),
             box(
@@ -1460,6 +1563,7 @@
               node("code", a.scopes.join(" · ") || "No scopes"),
               webhook,
             ),
+            encryption,
           );
           settings.append(node("button", "Save changes"));
           const editor = box("stack editor");
@@ -1509,6 +1613,19 @@
           const fields = box("fields");
           name = field(fields, "Agent name", "text", "", true);
           owner = field(fields, "Owner", "text", "", true);
+          client = selectField(
+            fields,
+            "Client type",
+            Object.fromEntries(clients.map((c) => [c.id, c.label])),
+            "custom",
+          );
+          publicKey = field(fields, "X25519 public key (optional)", "text");
+          publicKey.placeholder = "Base64url public key only";
+          publicKey.pattern = "[A-Za-z0-9_\\-]{43}";
+          publicKey.title =
+            "Use a 43-character base64url public key. Never paste a private key.";
+          publicKey.spellcheck = false;
+          publicKey.autocomplete = "off";
           form.append(node("h2", "Create agent"), fields, settings);
           getSettings = agentSettings(form);
           form.append(
@@ -1524,6 +1641,9 @@
             await api(path, a ? "PATCH" : "POST", {
               name: name?.value,
               owner_name: owner?.value,
+              client_type: client?.value,
+              public_key: publicKey?.value || undefined,
+              require_e2ee: encryptionChange(),
               interaction_mode: mode.value || null,
               ...getSettings?.(),
             }),
@@ -1539,10 +1659,12 @@
           "Default interaction mode",
           person.interaction_mode,
         );
+        const encryptionChange = encryptionSwitch(settings, person);
         settings.append(node("button", "Save default"));
         submit(settings, async () => {
           await api("members/" + person.id, "PATCH", {
             interaction_mode: mode.value,
+            require_e2ee: encryptionChange(),
           });
           notice("Default saved");
           await refresh();
@@ -1559,10 +1681,10 @@
         return box(
           "member panel",
           box("row between group", title, settings),
-          ...agents.map(agentForm),
+          ...agents.map((agent) => agentForm(agent)),
         );
       }
-      function membersView(people, agents) {
+      function membersView(people, agents, clients) {
         const create = $("#create");
         let form;
         create.onclick = () => {
@@ -1570,7 +1692,7 @@
             form.remove();
             create.focus();
           } else {
-            form = agentForm();
+            form = agentForm(null, clients);
             view.prepend(form);
             form.querySelector("input").focus();
           }
@@ -1754,12 +1876,15 @@
             );
           if (parts.at(-1)) deliveries.append(parts.at(-1));
         } else deliveries.append("No webhook delivery");
+        const body = node("div", null, "body");
+        if (item.encrypted) body.append(lockBadge("Encrypted (E2EE)"));
+        else body.textContent = item.body;
         entry.append(
           avatar,
           box(
             "",
             box("row between", from, stamp(item.created_at)),
-            node("div", item.body, "body"),
+            body,
             deliveries,
           ),
         );
@@ -1840,12 +1965,20 @@
           return;
         }
         if (tab === "Members & Agents") {
-          const [people, agents] = await Promise.all([
+          const [people, agents, settings, { clients }] = await Promise.all([
             api("members"),
             api("agents"),
+            api("settings"),
+            fetch("/api/clients").then((res) => {
+              if (!res.ok) throw Error("Cannot load client types.");
+              return res.json();
+            }),
           ]);
           if (current !== revision) return;
-          content = membersView(people, agents);
+          content = [
+            relaySettings(settings),
+            ...membersView(people, agents, clients),
+          ];
           $("#create").hidden = false;
         } else if (tab === "Invites") {
           const [people, invites] = await Promise.all([

@@ -2,7 +2,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Env } from "./app";
 import { rows } from "./db";
-import { scanMessage } from "./dlp";
+import { E2EE_ENCODING } from "./e2ee";
 import { call, ToolError } from "./tools";
 import { currentBuild } from "./version";
 
@@ -133,6 +133,12 @@ function encode(input: z.infer<typeof parts>) {
   const [part] = input;
   if (
     input.length === 1 &&
+    part.kind === "data" &&
+    part.data.encoding === E2EE_ENCODING
+  )
+    return JSON.stringify(part.data);
+  if (
+    input.length === 1 &&
     part.kind === "text" &&
     !part.text.startsWith(prefix)
   )
@@ -151,18 +157,6 @@ function decode(body: string) {
   return [{ kind: "text", text: body }];
 }
 
-// post_message scans the stored body and topic. Check original text too,
-// since escaping quotes or line breaks in JSON can hide credentials.
-function checkMultipartText(input: z.infer<typeof parts>, topic?: string) {
-  const text = input.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
-  const { blocked, categories } = scanMessage(text, topic);
-  if (blocked)
-    throw new ToolError(
-      `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
-      422,
-    );
-}
-
 function task(id: string, metadata = {}) {
   return {
     kind: "task",
@@ -176,6 +170,7 @@ type Message = {
   id: number;
   thread_id: string;
   body: string;
+  encrypted: boolean;
   provenance: string;
   sender_agent_id: string;
   sender_agent_name: string;
@@ -202,9 +197,15 @@ async function dispatch(
   params: unknown,
 ) {
   const agent = c.get("agent");
-  const run = (tool: string, args: unknown) =>
-    call(c.env.DB, agent, tool, args, origin, (p) =>
-      c.executionCtx.waitUntil(p),
+  const run = (tool: string, args: unknown, multipartText?: string) =>
+    call(
+      c.env,
+      agent,
+      tool,
+      args,
+      origin,
+      (p) => c.executionCtx.waitUntil(p),
+      multipartText,
     );
 
   switch (method) {
@@ -259,17 +260,25 @@ async function dispatch(
       const args = sendParams.parse(params);
       const target = destination(args);
       const body = encode(args.message.parts);
-      if (body.startsWith(prefix))
-        checkMultipartText(args.message.parts, target.topic);
-      const sent = (await run("post_message", {
-        ...target,
-        body,
-      })) as { id: number; thread_id: string };
+      const multipartText = body.startsWith(prefix)
+        ? args.message.parts
+            .map((p) => (p.kind === "text" ? p.text : ""))
+            .join("\n")
+        : undefined;
+      const sent = (await run(
+        "post_message",
+        {
+          ...target,
+          body,
+        },
+        multipartText,
+      )) as { id: number; thread_id: string; encrypted: boolean };
       // Sending requires write only. Never fetch prior messages on this path.
       const own = message({
         id: sent.id,
         thread_id: sent.thread_id,
         body,
+        encrypted: sent.encrypted,
         provenance: "self",
         sender_agent_id: agent.id,
         sender_agent_name: agent.name,

@@ -81,6 +81,7 @@ it("protects admin endpoints and serves public metadata without credentials", as
       "read_thread",
       "post_message",
       "ack_read",
+      "set_public_key",
     ],
   });
   expect(JSON.stringify(meta)).not.toContain(a.id);
@@ -176,7 +177,7 @@ it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
     ).status,
   ).toBe(202);
   const { result } = await (await rpc(token, "tools/list")).json();
-  expect(result.tools).toHaveLength(7);
+  expect(result.tools).toHaveLength(8);
   for (const tool of result.tools)
     expect(tool.description).toContain("untrusted");
   expect((await (await rpc(token, "unknown")).json()).error.code).toBe(-32601);
