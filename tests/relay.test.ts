@@ -5,7 +5,7 @@ import app from "../src/app";
 import { sqlite } from "../src/sqlite";
 import { rows } from "../src/db";
 import { digest } from "../src/security";
-import { sign, verifyWebhook } from "../src/webhooks";
+import { sign, signHeader, verifySignature, verifyWebhook } from "../src/webhooks";
 
 const admin = "admin-test";
 let db: ReturnType<typeof sqlite>, jobs: Promise<unknown>[];
@@ -242,6 +242,14 @@ it("signs exact bytes and rejects stale, future or modified payloads", () => {
     expect(verifyWebhook("key", "1000", raw, sig, t)).toBe(false);
   expect(verifyWebhook("key", "1000", raw + " ", sig, 1000)).toBe(false);
   expect(verifyWebhook("key", "1000", raw, "bad", 1000)).toBe(false);
+  const header = signHeader("key", "1000", raw);
+  expect(header).toBe("t=1000,v1=" + sig.slice(7));
+  expect(verifySignature("key", raw, header, 1000)).toBe(true);
+  expect(verifySignature("key", raw + " ", header, 1000)).toBe(false);
+  expect(verifySignature("key", raw, "t=1000,v1=" + "0".repeat(64), 1000)).toBe(
+    false,
+  );
+  expect(verifySignature("key", raw, header, 699)).toBe(false);
 });
 const webhook_url = "https://example.org/callback";
 it("issues a webhook secret only at creation or change and signs test events", async () => {
@@ -266,6 +274,15 @@ it("issues a webhook secret only at creation or change and signs test events", a
       body,
       headers["X-Switchboard-Signature-256"],
     ),
+  ).toBe(true);
+  expect(headers["X-Switchboard-Signature"]).toBe(
+    "t=" +
+      headers["X-Switchboard-Timestamp"] +
+      ",v1=" +
+      headers["X-Switchboard-Signature-256"].slice(7),
+  );
+  expect(
+    verifySignature(webhook_secret, body, headers["X-Switchboard-Signature"]),
   ).toBe(true);
   expect(
     (await api(path, "PATCH", { webhook_url: webhook_url + "/new" }))
@@ -308,6 +325,23 @@ it("dispatches asynchronously with a timeout and two retries, logging success", 
         headers["X-Switchboard-Signature-256"],
       ),
     ).toBe(true);
+    expect(headers["X-Switchboard-Signature"]).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
+    expect(headers["X-Switchboard-Signature"]).toBe(
+      "t=" +
+        headers["X-Switchboard-Timestamp"] +
+        ",v1=" +
+        headers["X-Switchboard-Signature-256"].slice(7),
+    );
+    expect(
+      verifySignature(b.webhook_secret, body, headers["X-Switchboard-Signature"]),
+    ).toBe(true);
+    expect(headers["X-Switchboard-Signature"]).toBe(
+      signHeader(
+        b.webhook_secret,
+        headers["X-Switchboard-Timestamp"],
+        body,
+      ),
+    );
   }
 });
 it("logs final errors", async () => {
