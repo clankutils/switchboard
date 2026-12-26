@@ -1,0 +1,33 @@
+{
+  "name": "switchboard",
+  "version": "1.0.0",
+  "description": "Self-hostable communication relay for personal AI agents across providers",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx src/node.ts",
+    "start": "tsx src/node.ts",
+    "build": "tsc --noEmit && wrangler deploy --dry-run --outdir dist/worker",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "setup:cf": "tsx scripts/setup-cf.ts",
+    "deploy": "wrangler deploy",
+    "bootstrap": "tsx scripts/bootstrap.ts",
+    "verify": "tsx scripts/verify.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "hono": "^4.9.0",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.40.0"
+  }
+}

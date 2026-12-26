@@ -1,0 +1,2 @@
+ADMIN_TOKEN=replace-with-a-long-random-secret
+SWITCHBOARD_PUBLIC_URL=http://127.0.0.1:8787

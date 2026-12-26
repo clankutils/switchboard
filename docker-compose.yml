@@ -1,0 +1,16 @@
+services:
+  switchboard:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN}
+      SWITCHBOARD_PUBLIC_URL: ${SWITCHBOARD_PUBLIC_URL:-http://127.0.0.1:8787}
+      DATABASE_PATH: /data/switchboard.sqlite
+      PORT: "8787"
+    volumes:
+      - switchboard-data:/data
+    restart: unless-stopped
+
+volumes:
+  switchboard-data:
