@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { origin, request } from "./client";
-import { scopes } from "../src/security";
+import { registration, scopes } from "../src/security";
 const token = process.env.ADMIN_TOKEN;
 if (!token) throw Error("Set ADMIN_TOKEN");
 const agents = z
@@ -18,6 +18,7 @@ const agents = z
           "http-api",
         ])
         .default("generic-mcp"),
+      ...registration,
       scopes: scopes.optional(),
       webhook_url: z.url({ protocol: /^https$/ }).optional(),
     }),

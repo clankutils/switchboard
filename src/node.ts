@@ -1,3 +1,4 @@
+import { getEncryptionMode } from "./settings";
 import { serve } from "@hono/node-server";
 import app from "./app";
 import { sqlite } from "./sqlite";
@@ -9,9 +10,11 @@ const {
 if (!ADMIN_TOKEN) throw Error("Set ADMIN_TOKEN");
 const env = {
   ADMIN_TOKEN,
+  DEFAULT_ENCRYPTION_MODE: process.env.DEFAULT_ENCRYPTION_MODE,
   PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN,
   DB: sqlite(DB_PATH),
 };
+await getEncryptionMode(env);
 serve({
   port: Number(PORT),
   fetch: (req, { incoming }) =>

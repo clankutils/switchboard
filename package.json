@@ -12,7 +12,8 @@
     "deploy": "npm run build && tsx scripts/deploy.ts",
     "bootstrap": "tsx scripts/bootstrap.ts",
     "verify": "tsx scripts/verify.ts",
-    "start": "node dist/node.mjs"
+    "start": "node dist/node.mjs",
+    "e2ee": "tsx scripts/e2ee.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",

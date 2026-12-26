@@ -14,6 +14,10 @@ export function sqlite(file = ":memory:"): DB {
       db.exec(readFileSync("migrations/0002_members_and_invites.sql", "utf8"));
     if (!hasAgentColumn("interaction_mode"))
       db.exec(readFileSync("migrations/0003_interaction_modes.sql", "utf8"));
+    if (!hasAgentColumn("client_type"))
+      db.exec(
+        readFileSync("migrations/0004_e2ee_and_client_types.sql", "utf8"),
+      );
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

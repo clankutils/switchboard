@@ -1,5 +1,19 @@
+import { CLIENT_TYPES } from "./clients";
+import { isValidPublicKey } from "./e2ee";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+export const clientType = z.enum(CLIENT_TYPES);
+export const publicKey = z
+  .string()
+  .length(43)
+  .refine(isValidPublicKey)
+  .describe(
+    "Unpadded base64url raw X25519 public key (32 bytes). Never send a private key.",
+  );
+export const registration = {
+  client_type: clientType.optional(),
+  public_key: publicKey.optional(),
+};
 export const standard = ["read", "write", "threads:create"] as const;
 export const scopes = z.array(z.enum([...standard, "admin"])).max(4);
 export const label = z.string().trim().min(1).max(100);

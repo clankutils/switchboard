@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { sqlite } from "../src/sqlite";
 import { rows } from "../src/db";
 
-it.each([1, 2])("preserves agents upgrading v%i", async (version) => {
+it.each([1, 2, 3])("preserves agents upgrading v%i", async (version) => {
   const dir = mkdtempSync(join(tmpdir(), "switchboard-"));
   try {
     const path = join(dir, "legacy.sqlite");
@@ -22,17 +22,33 @@ it.each([1, 2])("preserves agents upgrading v%i", async (version) => {
         VALUES(?,?,?,'',?,'prefix','[]','2020','2021')`,
       ).run(id, id, owner, id);
     }
-    if (version === 2)
+    if (version >= 2)
       db.exec(readFileSync("migrations/0002_members_and_invites.sql", "utf8"));
+    if (version >= 3)
+      db.exec(readFileSync("migrations/0003_interaction_modes.sql", "utf8"));
+    db.exec(`INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at)
+      VALUES('t','Old topic','["a","b"]','a','2020','2021');
+      INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind)
+      VALUES('t','a','Lee','Old message','note');`);
     db.close();
     const upgraded = sqlite(path);
-    const sql = `SELECT a.id,a.member_id,a.interaction_mode,m.interaction_mode member_mode
+    const sql = `SELECT a.id,a.member_id,a.interaction_mode,m.interaction_mode member_mode,
+      a.client_type,a.public_key,a.require_e2ee,m.require_e2ee member_e2ee
       FROM agents a JOIN members m ON a.member_id=m.id WHERE m.name=a.owner_name ORDER BY a.id`;
+    expect(await rows(upgraded, "SELECT body,encrypted FROM messages")).toEqual(
+      [{ body: "Old message", encrypted: 0 }],
+    );
     const agents = await rows(upgraded, sql);
     expect(agents.map((a) => a.id)).toEqual(["a", "b", "c"]);
     expect(agents[0].member_id).toBe(agents[1].member_id);
     expect(agents[2].member_id).not.toBe(agents[1].member_id);
     for (const agent of agents) {
+      expect(agent).toMatchObject({
+        client_type: "custom",
+        public_key: null,
+        require_e2ee: 0,
+        member_e2ee: 0,
+      });
       expect(agent.member_mode).toBe("confirm_before_reply");
       expect(agent.interaction_mode).toBeNull();
     }

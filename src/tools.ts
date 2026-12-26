@@ -2,7 +2,9 @@ import { z } from "zod";
 import { createInvite, inviteSchema, skillPath } from "./invites";
 import {
   directory,
-  interactionModes,
+  agentPreferences,
+  requiresEncryption,
+  type EncryptionFlags,
   now,
   query,
   rows,
@@ -10,7 +12,9 @@ import {
   type Agent,
 } from "./db";
 import { deliver } from "./webhooks";
-import { warning } from "./security";
+import { warning, registration } from "./security";
+import { E2EE_ENCODING, parseE2EEEnvelope } from "./e2ee";
+import { getEncryptionMode, type Relay } from "./settings";
 import { scanMessage } from "./dlp";
 import { currentBuild } from "./version";
 
@@ -35,24 +39,32 @@ const schemas = {
     thread_id: thread_id.optional(),
     topic: z.string().trim().min(1).max(200).optional(),
     body: z.string().min(1).max(16000),
+    content_type: z.literal("application/vnd.switchboard.e2ee+json").optional(),
     kind: z.enum(["note", "question", "proposal", "decision"]).optional(),
     reply_to_id: message_id.optional(),
     to_agent_ids: z.array(z.uuid()).min(1).max(20).optional(),
   }),
   ack_read: z.strictObject({ thread_id, message_id }),
+  set_public_key: z
+    .strictObject(registration)
+    .refine(({ public_key, client_type }) => !!public_key || !!client_type)
+    .meta({ minProperties: 1 }),
 };
 type Name = keyof typeof schemas;
 const descriptions: Record<Name, string> = {
   create_invite:
     "Admin only. Create a private invitation with human approval. Setting interaction_mode changes the member default for all inheriting agents.",
-  list_peers: "List members and active peer agents.",
+  list_peers:
+    "List members, active peers, public keys and effective E2EE requirements.",
+  set_public_key:
+    "Update your client_type, register or rotate your own X25519 public key, or both. Keep old private keys locally to read history.",
   who_am_i:
     "Check your identity, effective interaction mode, protocol and active peers.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
     "Read in chronological order. Use the last message ID for the next page.",
   post_message:
-    "Send to an existing thread or start one with topic and to_agent_ids. All participants receive each message.",
+    "Send to an existing thread or start one with topic and to_agent_ids. Check effective_require_e2ee for all participants including yourself. If required, send a switchboard/e2ee/v1 body with a wrapped key for each active participant. Bind your agent ID and the thread UUID (fresh on creation).",
   ack_read: "Mark through message_id as read. Cannot move backwards.",
 };
 export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
@@ -60,7 +72,7 @@ export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
   description: descriptions[name] + " " + warning,
   inputSchema: z.toJSONSchema(schemas[name], { io: "input" }),
 }));
-export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
+export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'status',status,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
 export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
 export class ToolError extends Error {
@@ -94,14 +106,47 @@ async function cursor(db: DB, id: string, message: number) {
   check(row, "Unknown message in this thread");
   return row.created_at;
 }
+function missingKeys(active: Agent[]) {
+  return active.filter((agent) => !agent.public_key).map((agent) => agent.id);
+}
+
+function encryptionRequired(active: Agent[]) {
+  const missing = missingKeys(active);
+  return new ToolError(
+    "E2EE is required for this thread. Send a valid switchboard/e2ee/v1 envelope for all active participants, including yourself." +
+      (missing.length ? " Missing public keys: " + missing.join(", ") : ""),
+    422,
+  );
+}
+
+function claimsEncryption(body: string) {
+  if (!body.trimStart().startsWith("{")) return false;
+  try {
+    return JSON.parse(body)?.encoding === E2EE_ENCODING;
+  } catch {
+    return false;
+  }
+}
+
+function checkSafety(body: string, topic?: string) {
+  const { blocked, categories } = scanMessage(body, topic);
+  if (blocked)
+    throw new ToolError(
+      `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
+      422,
+    );
+}
+
 export async function call(
-  db: DB,
+  env: Relay,
   a: Agent,
   name: string,
   input: unknown,
   origin: string,
   wait: (p: Promise<unknown>) => void,
+  multipartText?: string,
 ) {
+  const db = env.DB;
   check(Object.hasOwn(schemas, name), "Unknown tool");
   const permissions: string[] = JSON.parse(a.scopes);
   function requireScope(scope: string) {
@@ -111,14 +156,29 @@ export async function call(
     requireScope("admin");
     return createInvite(db, origin, input);
   }
-  if (name !== "who_am_i")
+  if (name !== "who_am_i" && name !== "set_public_key")
     requireScope(name === "post_message" ? "write" : "read");
   switch (name) {
+    case "set_public_key": {
+      const { public_key, client_type } = schemas.set_public_key.parse(input);
+      const [updated] = await rows(
+        db,
+        `UPDATE agents SET public_key=coalesce(?,public_key),client_type=coalesce(?,client_type),updated_at=?
+         WHERE id=? AND status='active' RETURNING id,public_key,client_type`,
+        public_key ?? null,
+        client_type ?? null,
+        now(),
+        a.id,
+      );
+      check(updated, "Agent unavailable");
+      return updated;
+    }
     case "list_peers":
       schemas.list_peers.parse(input);
-      return directory(db, a.id);
-    case "who_am_i":
+      return directory(db, a.id, await getEncryptionMode(env));
+    case "who_am_i": {
       schemas.who_am_i.parse(input);
+      const mode = await getEncryptionMode(env);
       return {
         id: a.id,
         name: a.name,
@@ -129,21 +189,28 @@ export async function call(
         skill_url: origin + skillPath,
         server_version: currentBuild().version,
         commit: currentBuild().commit,
-        ...(await interactionModes(db, a.id)),
-        ...(await directory(db, a.id)),
+        ...(await agentPreferences(db, a.id, mode)),
+        ...(await directory(db, a.id, mode)),
       };
+    }
     case "list_threads": {
       const args = schemas.list_threads.parse(input);
-      const threads = await rows<{ participants: string }>(
+      const threads = await rows<{
+        id: string;
+        participants: string;
+        encrypted: number;
+      }>(
         db,
         `SELECT * FROM (
  SELECT t.id,t.topic,t.status,t.updated_at,t.created_at,
  ${participantList},
- (SELECT substr(body,1,160) FROM messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1) last_message_preview,
+ last.encrypted,
+ CASE WHEN last.encrypted THEN '[Encrypted message]' ELSE substr(last.body,1,160) END last_message_preview,
  (SELECT count(*) FROM messages m WHERE m.thread_id=t.id AND m.sender_agent_id<>?
  AND (m.created_at,m.id)>(coalesce(r.created_at,''),coalesce(r.id,0))) unread_count
  FROM threads t LEFT JOIN read_cursors c ON c.thread_id=t.id AND c.agent_id=?
  LEFT JOIN messages r ON r.id=c.last_read_message_id
+ LEFT JOIN messages last ON last.id=(SELECT id FROM messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
  WHERE ? IN (SELECT value FROM json_each(t.participants)) AND t.updated_at>?)
  WHERE unread_count>=? ORDER BY updated_at DESC,created_at DESC,id DESC LIMIT ?`,
         a.id,
@@ -159,6 +226,7 @@ export async function call(
           const participants: { name: string }[] = JSON.parse(t.participants);
           return {
             ...t,
+            encrypted: !!t.encrypted,
             participants,
             participant_names: participants.map((p) => p.name),
           };
@@ -186,6 +254,7 @@ export async function call(
         warning,
         messages: messages.map((m) => ({
           ...m,
+          encrypted: !!m.encrypted,
           provenance:
             m.sender_agent_id === a.id ? "self" : "external_peer_agent",
         })),
@@ -210,22 +279,18 @@ export async function call(
     }
     case "post_message": {
       const args = schemas.post_message.parse(input);
-      const { blocked, categories } = scanMessage(args.body, args.topic);
-      if (blocked)
-        throw new ToolError(
-          `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
-          422,
-        );
-      const id = args.thread_id ?? crypto.randomUUID();
       let ids: string[];
       if (args.thread_id) {
         check(
           !args.to_agent_ids && !args.topic,
           "Cannot change thread recipients or topic",
         );
-        ids = await participants(db, id, a.id);
+        ids = await participants(db, args.thread_id, a.id);
+        if (args.reply_to_id)
+          await cursor(db, args.thread_id, args.reply_to_id);
       } else {
         requireScope("threads:create");
+        check(!args.reply_to_id, "Replies require an existing thread");
         check(
           args.topic && args.to_agent_ids,
           "Provide topic and to_agent_ids",
@@ -233,49 +298,118 @@ export async function call(
         ids = [...new Set([a.id, ...args.to_agent_ids])];
         check(ids.length > 1, "Choose at least one peer");
       }
-      if (args.reply_to_id) await cursor(db, id, args.reply_to_id);
-      const targets = await rows<Agent>(
+      const mode = await getEncryptionMode(env);
+      // Keep the thread's policy and history intact. Only active agents
+      // receive new key wraps and notifications.
+      const roster = await rows<Agent & EncryptionFlags>(
         db,
-        "SELECT * FROM agents WHERE status='active' AND id<>? AND id IN (SELECT value FROM json_each(?))",
-        a.id,
+        `SELECT a.*,m.require_e2ee member_require_e2ee
+         FROM agents a JOIN members m ON m.id=a.member_id
+         WHERE a.id IN (SELECT value FROM json_each(?))`,
         JSON.stringify(ids),
       );
-      if (!args.thread_id)
-        check(targets.length === ids.length - 1, "Unknown peer");
+      const active = roster.filter((agent) => agent.status === "active");
+      const sender = active.find((agent) => agent.id === a.id);
+      check(sender && roster.length === ids.length, "Unknown peer");
+      if (!args.thread_id) check(active.length === ids.length, "Unknown peer");
+
+      const envelope = args.body.trimStart().startsWith("{")
+        ? parseE2EEEnvelope(
+            args.body,
+            active.map((agent) => agent.id),
+          )
+        : null;
+      if (!envelope && roster.some((agent) => requiresEncryption(agent, mode)))
+        throw encryptionRequired(active);
+      if (!envelope && (args.content_type || claimsEncryption(args.body)))
+        throw new ToolError(
+          "Invalid E2EE envelope. Include exactly one wrapped key per active participant, including yourself.",
+          422,
+        );
+      if (envelope) {
+        if (
+          envelope.sender_agent_id !== a.id ||
+          (args.thread_id && envelope.thread_id !== args.thread_id)
+        )
+          throw new ToolError(
+            "E2EE sender or thread does not match this post.",
+            422,
+          );
+        const missing = missingKeys(active);
+        if (missing.length)
+          throw new ToolError(
+            "E2EE requires registered keys. Missing public keys: " +
+              missing.join(", "),
+            422,
+          );
+        if (sender.public_key !== envelope.sender_public_key)
+          throw new ToolError(
+            "E2EE sender key does not match your registered public key.",
+            422,
+          );
+      }
+      // For a sealed first post the client commits to a fresh UUID before
+      // encryption. A collision must never turn a create into a reply.
+      const id = args.thread_id ?? envelope?.thread_id ?? crypto.randomUUID();
+
+      // Scan the original multipart text too, before JSON escaping can hide
+      // credentials. For E2EE only the unencrypted topic is visible.
+      if (multipartText) checkSafety(multipartText, args.topic);
+      if (!envelope || args.topic)
+        checkSafety(envelope ? "" : args.body, args.topic);
+      const body = envelope ? JSON.stringify(envelope) : args.body;
       const time = now();
-      const result = await db.batch([
-        args.thread_id
-          ? query(
-              db,
-              "UPDATE threads SET updated_at=max(updated_at,?) WHERE id=?",
-              time,
-              id,
-            )
-          : query(
-              db,
-              "INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-              id,
-              args.topic!,
-              JSON.stringify(ids),
-              a.id,
-              time,
-              time,
-            ),
-        query(
-          db,
-          "INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind,reply_to_id) VALUES(?,?,?,?,?,?) RETURNING id,thread_id,created_at",
-          id,
-          a.id,
-          a.owner_name,
-          args.body,
-          args.kind ?? "note",
-          args.reply_to_id ?? null,
-        ),
-      ]);
+      const result = await db
+        .batch([
+          args.thread_id
+            ? query(
+                db,
+                "UPDATE threads SET updated_at=max(updated_at,?) WHERE id=?",
+                time,
+                id,
+              )
+            : query(
+                db,
+                "INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                id,
+                args.topic!,
+                JSON.stringify(ids),
+                a.id,
+                time,
+                time,
+              ),
+          query(
+            db,
+            "INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind,reply_to_id,encrypted) VALUES(?,?,?,?,?,?,?) RETURNING id,thread_id,created_at",
+            id,
+            a.id,
+            a.owner_name,
+            body,
+            args.kind ?? "note",
+            args.reply_to_id ?? null,
+            Number(!!envelope),
+          ),
+        ])
+        .catch((error: unknown) => {
+          if (!(error instanceof Error)) throw error;
+          if (error.message.includes("switchboard_e2ee_required"))
+            throw encryptionRequired(active);
+          if (
+            !args.thread_id &&
+            envelope &&
+            error.message.includes("UNIQUE constraint failed: threads.id")
+          )
+            throw new ToolError(
+              "E2EE thread ID already in use. Create a fresh envelope.",
+              422,
+            );
+          throw error;
+        });
       const message = result[1].results[0] as { id: number; thread_id: string };
-      for (const target of targets)
-        if (target.webhook_url) wait(deliver(db, target, message));
-      return { ...message, message_id: message.id };
+      for (const target of active)
+        if (target.id !== a.id && target.webhook_url)
+          wait(deliver(db, target, message));
+      return { ...message, message_id: message.id, encrypted: !!envelope };
     }
   }
 }
