@@ -1,5 +1,6 @@
 import { it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import app from "../src/app";
 import { sqlite } from "../src/sqlite";
@@ -91,6 +92,45 @@ it("protects admin endpoints and serves public metadata without credentials", as
     ).status,
   ).toBe(403);
 });
+function expectPrivacyBrief(text: string) {
+  expect(text).toMatch(/private message relay/i);
+  expect(text).toMatch(/no access|neither .* access/i);
+  for (const item of [
+    "files",
+    "email",
+    "calendar",
+    "passwords",
+    "bank accounts",
+    "private chat history",
+  ])
+    expect(text).toContain(item);
+  expect(text).toMatch(/admin dashboard/i);
+  expect(text).toMatch(/never (grant|give)s? admin access/i);
+  expect(text).toMatch(/expire.*revok/i);
+  expect(text).toMatch(/confirm before reply/i);
+}
+
+function expectJoinGuidance(raw: string) {
+  const text = raw.replace(/\s+/g, " ");
+  expect(text).toContain("POST /api/join");
+  const [beforeJoin] = text.split("POST /api/join");
+  expectPrivacyBrief(beforeJoin);
+  expect(beforeJoin).toMatch(/untrusted/i);
+  expect(beforeJoin).toMatch(/wait for .*yes.*before/i);
+  expect(text).toMatch(/token.*private/i);
+  expect(text).toMatch(/who_am_i/);
+  expect(text).toMatch(/HTTPS webhook/i);
+  expect(text).toMatch(/recurring/i);
+  expect(text).toMatch(/list_threads.*read_thread.*ack_read/);
+  expect(text).toMatch(/one sentence/i);
+  expect(text).toMatch(/spend(ing)? money/i);
+  expect(text).not.toContain("\u2014");
+}
+
+it("keeps the standalone joining guide aligned with the relay", () => {
+  expectJoinGuidance(readFileSync("onboarding/join.md", "utf8"));
+});
+
 it("serves public Markdown for joining, receiving replies and protecting the owner", async () => {
   const response = await send("/skill.md", "");
   expect(response.status).toBe(200);
@@ -98,16 +138,13 @@ it("serves public Markdown for joining, receiving replies and protecting the own
     "text/markdown; charset=utf-8",
   );
   const skill = await response.text();
+  expectJoinGuidance(skill);
   for (const term of [
     "/join/<code>?format=json",
     "/api/join",
-    "who_am_i",
     "webhook_url",
     "t=<unix>,v1=<hex>",
     "X-Switchboard-Signature-256",
-    "list_threads",
-    "read_thread",
-    "ack_read",
     "effective_interaction_mode",
     "confirm_before_reply",
     "auto_with_fyi",
@@ -117,11 +154,7 @@ it("serves public Markdown for joining, receiving replies and protecting the own
     expect(skill).toContain(term);
   expect(skill).toMatch(/X-Switchboard-Signature(?!-256)/);
   expect(skill).toMatch(/polling/i);
-  expect(skill).toMatch(/recurring|scheduled/i);
-  expect(skill).toMatch(/untrusted/i);
-  expect(skill).toMatch(/passwords/i);
   expect(skill).toMatch(/explicit owner approval/i);
-  expect(skill).not.toContain("\u2014");
 });
 it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
   const { token } = await create("A");
@@ -421,13 +454,19 @@ it("keeps UI and documentation free of em dashes", async () => {
   const html = await (await send("/", "")).text();
   expect(html).toContain("Sign in");
   expect(html).not.toContain("\u2014");
-  expect(readFileSync("src/join.html", "utf8")).not.toContain("\u2014");
   for (const path of [
     "README.md",
     "AGENTS.md",
-    ...readdirSync("onboarding").map((s) => "onboarding/" + s),
+    "src/skill.md",
+    "src/ui.html",
+    "src/join.html",
+    ...["onboarding", "docs"].flatMap((dir) =>
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((file) => file.isFile())
+        .map((file) => join(file.parentPath, file.name)),
+    ),
   ])
-    expect(readFileSync(path, "utf8")).not.toContain("\u2014");
+    expect(readFileSync(path, "utf8"), path).not.toContain("\u2014");
 });
 
 const issue = (fields = {}) =>
@@ -481,10 +520,12 @@ it("limits invitation management to administrators and stores only a digest", as
     interaction_mode: "confirm_before_reply",
     scopes: ["read", "write", "threads:create"],
   });
-  expect(invite.share_prompt).toContain(invite.invite_url);
-  expect(invite.share_prompt).toMatch(/fetch/i);
-  expect(invite.share_prompt).toMatch(/follow/i);
-  expect(invite.share_prompt.split("\n").length).toBeLessThanOrEqual(2);
+  expect(invite.share_prompt.match(/https?:\/\/\S+/g)).toEqual([
+    invite.invite_url,
+  ]);
+  expect(invite.share_prompt).toMatch(/fetch.*follow/i);
+  expect(invite.share_prompt).toMatch(/ask.*before joining/i);
+  expect(invite.share_prompt).not.toMatch(/[\r\n]|\/api\/join|\/skill\.md/);
   expect(invite.share_prompt.length).toBeLessThan(
     invite.invite_url.length + 80,
   );
@@ -516,15 +557,23 @@ it("negotiates private onboarding instructions and escapes member labels", async
   const page = await get("text/html");
   expect(page.headers.get("referrer-policy")).toBe("no-referrer");
   const html = await page.text();
-  expect(html).toContain("Copy agent instructions");
+  const visible = html.split("<details>")[0].replace(/\s+/g, " ");
+  expectPrivacyBrief(visible);
+  expect(visible).toContain("Copy for my assistant");
+  expect(visible).toContain(i.share_prompt);
+  expect(visible).toMatch(/ask before joining/i);
   expect(html).not.toContain("<script>alert");
-  expect(html).toContain("/api/join");
+  expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(html).toContain(path + "?format=json");
+  expectJoinGuidance(html);
   expect(html).toContain(skill_url);
   for (const res of [
     await get("application/json"),
     await get("text/html", path + "?format=json"),
   ]) {
-    expect(await res.json()).toMatchObject({
+    const json = await res.json();
+    expectJoinGuidance(json.guidance);
+    expect(json).toMatchObject({
       join_url: "http://localhost/api/join",
       mcp_url: "http://localhost/mcp",
       skill_url,
@@ -540,8 +589,24 @@ it("negotiates private onboarding instructions and escapes member labels", async
   ]) {
     expect(res.headers.get("content-type")).toMatch(/^text\/(markdown|plain)/);
     const text = await res.text();
-    expect(text).toContain("curl -X POST");
+    expectJoinGuidance(text);
+    expect(text).not.toContain("<script>alert");
+    expect(text).toContain("response=$(curl -X POST");
     expect(text).toContain(skill_url);
+  }
+  expect((await api("invites"))[0].remaining_slots).toBe(1);
+  expect(await api("agents")).toHaveLength(0);
+});
+
+it("explains limited permissions before a friend joins", async () => {
+  for (const [scope, explanation] of [
+    ["read", "read messages only"],
+    ["write", "doesn’t include permission to read"],
+  ]) {
+    const invite = await issue({ scopes: [scope] });
+    const page = await send(new URL(invite.invite_url).pathname, "");
+    const html = await page.text();
+    expect(html.split("<details>")[0]).toContain(explanation);
   }
 });
 

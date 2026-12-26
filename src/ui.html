@@ -278,8 +278,8 @@
       <div class="wrap"><main class="stack"></main></div>
     </section>
     <dialog>
-      <h2>Save your credentials</h2>
-      <p>Copy these now. You cannot view them again.</p>
+      <h2></h2>
+      <p></p>
       <div id="credentials" class="stack"></div>
       <button class="primary" id="done">Done</button>
     </dialog>
@@ -375,8 +375,8 @@
       function reveal(result) {
         const fields = [];
         for (const [key, title] of [
-          ["invite_url", "Private invite URL"],
           ["share_prompt", "Prompt to send to your friend"],
+          ["invite_url", "Private invite URL"],
           ["token", "Agent token"],
           ["webhook_secret", "Webhook secret"],
         ]) {
@@ -387,6 +387,12 @@
             );
         }
         if (fields.length) {
+          $("dialog h2").textContent = result.invite_url
+            ? "Your invitation is ready"
+            : "Save your credentials";
+          $("dialog p").textContent = result.invite_url
+            ? "Copy the prompt now and send it privately. Your friend can paste it into their AI assistant. You won’t see this link again."
+            : "Copy these now. You cannot view them again.";
           $("#credentials").replaceChildren(...fields);
           dialog.showModal();
         } else notice(result.queued ? "Test queued" : "Saved");
