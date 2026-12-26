@@ -838,6 +838,7 @@
       }
       .member .settings label:not(.check) {
         width: 100%;
+        grid-column: 1 / -1;
       }
     }
     @media (max-width: 520px) {
@@ -1516,7 +1517,7 @@
       function agentForm(a, clients) {
         const path = a ? "agents/" + a.id : "agents";
         const form = node("form", null, a ? "agent stack" : "panel stack");
-        const settings = box("settings");
+        const settings = box(a ? "settings fields" : "settings");
         const mode = modeField(
           settings,
           "Interaction mode",
@@ -1525,8 +1526,10 @@
             ? "Inherit (" + modes[a.member_interaction_mode] + ")"
             : "Inherit member default",
         );
-        const encryptionChange = encryptionSwitch(settings, a);
         let name, owner, client, publicKey, getSettings;
+        if (a)
+          client = selectField(settings, "Client type", clients, a.client_type);
+        const encryptionChange = encryptionSwitch(settings, a);
         if (a) {
           const webhook = node(
             "span",
@@ -1613,12 +1616,7 @@
           const fields = box("fields");
           name = field(fields, "Agent name", "text", "", true);
           owner = field(fields, "Owner", "text", "", true);
-          client = selectField(
-            fields,
-            "Client type",
-            Object.fromEntries(clients.map((c) => [c.id, c.label])),
-            "custom",
-          );
+          client = selectField(fields, "Client type", clients, "custom");
           publicKey = field(fields, "X25519 public key (optional)", "text");
           publicKey.placeholder = "Base64url public key only";
           publicKey.pattern = "[A-Za-z0-9_\\-]{43}";
@@ -1637,22 +1635,26 @@
           );
         }
         submit(form, async () => {
-          reveal(
-            await api(path, a ? "PATCH" : "POST", {
-              name: name?.value,
-              owner_name: owner?.value,
-              client_type: client?.value,
-              public_key: publicKey?.value || undefined,
-              require_e2ee: encryptionChange(),
-              interaction_mode: mode.value || null,
-              ...getSettings?.(),
-            }),
-          );
+          const interaction = mode.value || null;
+          const changes = {
+            name: name?.value,
+            owner_name: owner?.value,
+            public_key: publicKey?.value || undefined,
+            require_e2ee: encryptionChange(),
+            ...getSettings?.(),
+          };
+          if (client.value !== a?.client_type)
+            changes.client_type = client.value;
+          if (interaction !== a?.agent_interaction_mode)
+            changes.interaction_mode = interaction;
+          if (Object.values(changes).every((value) => value === undefined))
+            return notice("No changes");
+          reveal(await api(path, a ? "PATCH" : "POST", changes));
           await refresh();
         });
         return form;
       }
-      function memberGroup(person, agents) {
+      function memberGroup(person, agents, clients) {
         const settings = node("form", null, "settings");
         const mode = modeField(
           settings,
@@ -1681,10 +1683,11 @@
         return box(
           "member panel",
           box("row between group", title, settings),
-          ...agents.map((agent) => agentForm(agent)),
+          ...agents.map((agent) => agentForm(agent, clients)),
         );
       }
-      function membersView(people, agents, clients) {
+      function membersView(people, agents, catalog) {
+        const clients = Object.fromEntries(catalog.map((c) => [c.id, c.label]));
         const create = $("#create");
         let form;
         create.onclick = () => {
@@ -1715,6 +1718,7 @@
           memberGroup(
             person,
             agents.filter((a) => a.member_id === person.id),
+            clients,
           ),
         );
       }

@@ -346,6 +346,7 @@ admin.get("/agents", async (c) => {
   );
 });
 const config = z.strictObject({
+  client_type: registration.client_type,
   require_e2ee: z.boolean().optional(),
   scopes: scopes.optional(),
   interaction_mode: interactionMode.nullable().optional(),
@@ -356,7 +357,7 @@ const config = z.strictObject({
 admin.post("/agents", async (c) => {
   const input = config
     .extend({
-      ...registration,
+      public_key: registration.public_key,
       name: label,
       owner_name: label,
       description: z.string().max(500).default(""),
@@ -425,7 +426,7 @@ admin.patch("/agents/:id", async (c) => {
     : undefined;
   await rows(
     c.env.DB,
-    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,interaction_mode=?,require_e2ee=coalesce(?,require_e2ee),updated_at=? WHERE id=?",
+    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,interaction_mode=?,require_e2ee=coalesce(?,require_e2ee),client_type=coalesce(?,client_type),updated_at=? WHERE id=?",
     input.scopes ? JSON.stringify(input.scopes) : old.scopes,
     url,
     url ? (webhook_secret ?? old.webhook_secret) : null,
@@ -433,6 +434,7 @@ admin.patch("/agents/:id", async (c) => {
       ? old.interaction_mode
       : input.interaction_mode,
     input.require_e2ee === undefined ? null : Number(input.require_e2ee),
+    input.client_type ?? null,
     now(),
     id,
   );
@@ -440,6 +442,7 @@ admin.patch("/agents/:id", async (c) => {
     id,
     webhook_secret,
     require_e2ee: input.require_e2ee ?? !!old.require_e2ee,
+    client_type: input.client_type ?? old.client_type,
   });
 });
 admin.post("/agents/:id/:action", async (c) => {

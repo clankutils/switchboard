@@ -4,8 +4,9 @@ export const E2EE_ENCODING = "switchboard/e2ee/v1";
 const alg = "X25519-HKDF-SHA256-AES256GCM";
 
 export type E2EEKeyPair = { publicKey: string; privateKey: string };
+export type E2EEContext = { sender_agent_id: string; thread_id: string };
 type WrappedKey = { epk: string; iv: string; wrapped_key: string };
-export type E2EEEnvelope = {
+export type E2EEEnvelope = E2EEContext & {
   encoding: typeof E2EE_ENCODING;
   alg: typeof alg;
   sender_public_key: string;
@@ -51,6 +52,22 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function validThreadId(id: unknown): id is string {
+  return (
+    typeof id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      id,
+    )
+  );
+}
+
+function matchesContext(envelope: E2EEEnvelope, expected: E2EEContext) {
+  return (
+    envelope.sender_agent_id === expected.sender_agent_id &&
+    envelope.thread_id === expected.thread_id
+  );
+}
+
 export function parseE2EEEnvelope(
   text: string,
   requiredAgentIds?: readonly string[],
@@ -64,10 +81,12 @@ export function parseE2EEEnvelope(
   // Reject unrecognized fields so a plaintext field cannot skip relay DLP.
   if (
     !record(value) ||
-    Object.keys(value).length !== 6 ||
+    Object.keys(value).length !== 8 ||
     value.encoding !== E2EE_ENCODING ||
     value.alg !== alg ||
     !isValidPublicKey(value.sender_public_key) ||
+    typeof value.sender_agent_id !== "string" ||
+    !validThreadId(value.thread_id) ||
     !validBytes(value.iv, 12) ||
     !validBytes(value.ciphertext) ||
     !record(value.recipients)
@@ -76,7 +95,7 @@ export function parseE2EEEnvelope(
   const wraps = value.recipients;
   const ids = Object.keys(wraps);
   if (
-    !ids.length ||
+    !Object.hasOwn(wraps, value.sender_agent_id) ||
     (requiredAgentIds &&
       (ids.length !== requiredAgentIds.length ||
         !requiredAgentIds.every((id) => Object.hasOwn(wraps, id))))
@@ -100,8 +119,10 @@ export function parseE2EEEnvelope(
 export function validateE2EEEnvelope(
   text: string,
   requiredAgentIds: readonly string[],
+  expected?: E2EEContext,
 ) {
-  return parseE2EEEnvelope(text, requiredAgentIds) !== null;
+  const envelope = parseE2EEEnvelope(text, requiredAgentIds);
+  return envelope !== null && (!expected || matchesContext(envelope, expected));
 }
 
 export function isE2EEEnvelope(text: string) {
@@ -166,9 +187,16 @@ async function wrappingKey(
   );
 }
 
+// Bind the routing context to each wrap as well as the body. All recipients
+// know the content key, but only the endpoints can produce a given wrap.
+function wrapAAD({ sender_agent_id, thread_id }: E2EEContext) {
+  return utf8.encode(JSON.stringify([sender_agent_id, thread_id]));
+}
+
 // Authenticate the complete directory, independent of JSON property order.
-function additionalData(
+function bodyAAD(
   senderKey: string,
+  { sender_agent_id, thread_id }: E2EEContext,
   recipients: Record<string, WrappedKey>,
 ) {
   const entries = Object.keys(recipients)
@@ -177,19 +205,38 @@ function additionalData(
       const { epk, iv, wrapped_key } = recipients[id];
       return [id, epk, iv, wrapped_key];
     });
-  return utf8.encode(JSON.stringify([E2EE_ENCODING, alg, senderKey, entries]));
+  return utf8.encode(
+    JSON.stringify([
+      E2EE_ENCODING,
+      alg,
+      senderKey,
+      sender_agent_id,
+      thread_id,
+      entries,
+    ]),
+  );
 }
 
 export async function encryptForRecipients(
   plaintext: string,
   senderKeyPair: E2EEKeyPair,
   recipientsMap: Readonly<Record<string, string>>,
+  {
+    sender_agent_id,
+    thread_id = crypto.randomUUID(),
+  }: {
+    sender_agent_id: string;
+    thread_id?: string;
+  },
 ): Promise<E2EEEnvelope> {
+  if (!validThreadId(thread_id))
+    throw Error("Expected a lowercase thread UUID");
+  const context = { sender_agent_id, thread_id };
   const { publicKey: senderKey, privateKey: secret } = senderKeyPair;
   const entries = Object.entries(recipientsMap);
   if (entries.some(([id, key]) => !id || !isValidPublicKey(key)))
     throw Error("Invalid recipient ID or X25519 public key");
-  if (!entries.some(([, key]) => key === senderKey))
+  if (!entries.some(([id, key]) => id === sender_agent_id && key === senderKey))
     throw Error("Include the sender ID and public key in the recipients map");
   const sender = await privateKey(secret, true);
   if ((await crypto.subtle.exportKey("jwk", sender)).x !== senderKey)
@@ -202,6 +249,7 @@ export async function encryptForRecipients(
     ["encrypt"],
   );
   const recipients: Record<string, WrappedKey> = Object.create(null);
+  const additionalData = wrapAAD(context);
   for (const [id, key] of entries) {
     const recipient = await publicKey(key);
     const ephemeral = await crypto.subtle.generateKey("X25519", true, [
@@ -222,6 +270,7 @@ export async function encryptForRecipients(
     const wrapped = await crypto.subtle.wrapKey("raw", content, wrap, {
       name: "AES-GCM",
       iv: nonce,
+      additionalData,
     });
     recipients[id] = { epk, iv: encode(nonce), wrapped_key: encode(wrapped) };
   }
@@ -229,7 +278,7 @@ export async function encryptForRecipients(
     {
       name: "AES-GCM",
       iv,
-      additionalData: additionalData(senderKey, recipients),
+      additionalData: bodyAAD(senderKey, context, recipients),
     },
     content,
     utf8.encode(plaintext),
@@ -238,6 +287,7 @@ export async function encryptForRecipients(
     encoding: E2EE_ENCODING,
     alg,
     sender_public_key: senderKey,
+    ...context,
     iv: encode(iv),
     ciphertext: encode(ciphertext),
     recipients,
@@ -248,12 +298,15 @@ export async function decryptEnvelope(
   envelope: E2EEEnvelope | string,
   agentId: string,
   recipientPrivateKey: string,
+  expected: E2EEContext,
 ): Promise<string> {
   const parsed = parseE2EEEnvelope(
     typeof envelope === "string" ? envelope : JSON.stringify(envelope),
   );
   if (!parsed || !Object.hasOwn(parsed.recipients, agentId))
     throw Error("Invalid E2EE envelope or missing recipient");
+  if (!expected || !matchesContext(parsed, expected))
+    throw Error("E2EE sender or thread does not match message metadata");
   const { sender_public_key: senderKey, recipients } = parsed;
   const entry = recipients[agentId];
   const iv = decode(parsed.iv);
@@ -270,7 +323,7 @@ export async function decryptEnvelope(
     "raw",
     decode(entry.wrapped_key),
     wrap,
-    { name: "AES-GCM", iv: decode(entry.iv) },
+    { name: "AES-GCM", iv: decode(entry.iv), additionalData: wrapAAD(parsed) },
     "AES-GCM",
     false,
     ["decrypt"],
@@ -279,7 +332,7 @@ export async function decryptEnvelope(
     {
       name: "AES-GCM",
       iv,
-      additionalData: additionalData(senderKey, recipients),
+      additionalData: bodyAAD(senderKey, parsed, recipients),
     },
     content,
     decode(parsed.ciphertext),

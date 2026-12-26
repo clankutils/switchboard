@@ -24,7 +24,13 @@ it.each([2, 3])(
       keys.map((k, index) => [index, k.publicKey]),
     );
     const text = "Café at 2?\n明天见 ☕";
-    const sealed = await encryptForRecipients(text, keys[0], recipients);
+    const context = { sender_agent_id: "0", thread_id: crypto.randomUUID() };
+    const sealed = await encryptForRecipients(
+      text,
+      keys[0],
+      recipients,
+      context,
+    );
     const body = JSON.stringify(sealed);
     expect(isE2EEEnvelope(body)).toBe(true);
     expect(validateE2EEEnvelope(body, Object.keys(recipients).reverse())).toBe(
@@ -43,9 +49,16 @@ it.each([2, 3])(
       expect(Buffer.from(entry.epk, "base64url")).toHaveLength(32);
       expect(Buffer.from(entry.iv, "base64url")).toHaveLength(12);
       expect(Buffer.from(entry.wrapped_key, "base64url")).toHaveLength(48);
-      expect(await decryptEnvelope(body, String(i), k.privateKey)).toBe(text);
+      expect(
+        await decryptEnvelope(body, String(i), k.privateKey, context),
+      ).toBe(text);
     }
-    const second = await encryptForRecipients(text, keys[0], recipients);
+    const second = await encryptForRecipients(
+      text,
+      keys[0],
+      recipients,
+      context,
+    );
     expect(second.iv).not.toBe(sealed.iv);
     expect(second.recipients[0].epk).not.toBe(sealed.recipients[0].epk);
     expect(second.ciphertext).not.toBe(sealed.ciphertext);
@@ -54,21 +67,29 @@ it.each([2, 3])(
 
 it("rejects wrong keys, missing recipients and tampering with the body or any wrap", async () => {
   const [a, b] = await Promise.all([generateKeyPair(), generateKeyPair()]);
+  const context = { sender_agent_id: "a", thread_id: crypto.randomUUID() };
   await expect(
-    encryptForRecipients("hello", a, { b: b.publicKey }),
+    encryptForRecipients("hello", a, { b: b.publicKey }, context),
   ).rejects.toThrow();
-  const envelope = await encryptForRecipients("hello", a, {
-    a: a.publicKey,
-    b: b.publicKey,
-  });
-  await expect(decryptEnvelope(envelope, "b", a.privateKey)).rejects.toThrow();
+  const envelope = await encryptForRecipients(
+    "hello",
+    a,
+    {
+      a: a.publicKey,
+      b: b.publicKey,
+    },
+    context,
+  );
   await expect(
-    decryptEnvelope(envelope, "missing", b.privateKey),
+    decryptEnvelope(envelope, "b", a.privateKey, context),
+  ).rejects.toThrow();
+  await expect(
+    decryptEnvelope(envelope, "missing", b.privateKey, context),
   ).rejects.toThrow();
   for (const field of ["ciphertext", "iv", "sender_public_key"] as const) {
     const tampered = { ...envelope, [field]: flip(envelope[field]) };
     await expect(
-      decryptEnvelope(tampered, "b", b.privateKey),
+      decryptEnvelope(tampered, "b", b.privateKey, context),
     ).rejects.toThrow();
   }
   for (const id of ["a", "b"]) {
@@ -77,7 +98,7 @@ it("rejects wrong keys, missing recipients and tampering with the body or any wr
       tampered.recipients[id].wrapped_key,
     );
     await expect(
-      decryptEnvelope(tampered, "b", b.privateKey),
+      decryptEnvelope(tampered, "b", b.privateKey, context),
     ).rejects.toThrow();
   }
   const body = JSON.stringify(envelope);
@@ -88,6 +109,9 @@ it("rejects wrong keys, missing recipients and tampering with the body or any wr
     [],
     {},
     { ...envelope, alg: "unknown" },
+    { ...envelope, sender_agent_id: "absent" },
+    { ...envelope, thread_id: undefined },
+    { ...envelope, thread_id: "bad-uuid" },
     { ...envelope, ciphertext: "short" },
     { ...envelope, sender_public_key: envelope.sender_public_key + "=" },
     { ...envelope, iv: "!".repeat(16) },
@@ -100,6 +124,44 @@ it("rejects wrong keys, missing recipients and tampering with the body or any wr
   ])
     expect(isE2EEEnvelope(JSON.stringify(invalid))).toBe(false);
   expect(isE2EEEnvelope("{")).toBe(false);
+});
+
+it("authenticates the expected thread and sender even if two agents share a key", async () => {
+  const shared = await generateKeyPair(),
+    peer = await generateKeyPair();
+  const context = { sender_agent_id: "a", thread_id: crypto.randomUUID() };
+  const recipients = {
+    a: shared.publicKey,
+    b: shared.publicKey,
+    c: peer.publicKey,
+  };
+  const envelope = await encryptForRecipients(
+    "Plans",
+    shared,
+    recipients,
+    context,
+  );
+  for (const different of [
+    { ...context, thread_id: crypto.randomUUID() },
+    { ...context, sender_agent_id: "b" },
+  ]) {
+    expect(
+      validateE2EEEnvelope(
+        JSON.stringify(envelope),
+        Object.keys(recipients),
+        different,
+      ),
+    ).toBe(false);
+    await expect(
+      decryptEnvelope(envelope, "c", peer.privateKey, different),
+    ).rejects.toThrow();
+    // Even if the visible fields are rewritten to match, GCM must reject.
+    const relabeled = { ...envelope, ...different };
+    expect(isE2EEEnvelope(JSON.stringify(relabeled))).toBe(true);
+    await expect(
+      decryptEnvelope(relabeled, "c", peer.privateKey, different),
+    ).rejects.toThrow();
+  }
 });
 
 const admin = "test-admin";
@@ -172,13 +234,17 @@ type Participant = { id: string; key: E2EEKeyPair };
 async function seal(
   text: string,
   sender: Participant,
-  ...peers: Participant[]
+  peers: Participant[],
+  thread_id?: string,
 ) {
   const recipients = Object.fromEntries(
     [sender, ...peers].map((a) => [a.id, a.key.publicKey]),
   );
   return JSON.stringify(
-    await encryptForRecipients(text, sender.key, recipients),
+    await encryptForRecipients(text, sender.key, recipients, {
+      sender_agent_id: sender.id,
+      thread_id,
+    }),
   );
 }
 
@@ -311,6 +377,47 @@ it("publishes the client catalog and validates invite fields before consuming a 
   });
 });
 
+it("updates only the client type over HTTP, MCP and admin PATCH, preserving any key", async () => {
+  const agent = await create("Hosted", { scopes: [] });
+  const path = "/api/set_public_key";
+  for (const fields of [
+    {},
+    { client_type: "unknown" },
+    { client_type: "dot", public_key: null },
+  ])
+    expect((await request(path, agent.token, fields)).status).toBe(400);
+  const changed = await request(path, agent.token, { client_type: "dot" });
+  expect(changed.status).toBe(200);
+  expect(await changed.json()).toMatchObject({
+    client_type: "dot",
+    public_key: null,
+  });
+  expect(
+    (await patch("agents/" + agent.id, { client_type: "duet" })).status,
+  ).toBe(200);
+  const profile = async () =>
+    (await request("/api/who_am_i", agent.token, {})).json();
+  expect(await profile()).toMatchObject({
+    client_type: "duet",
+    public_key: null,
+    scopes: [],
+  });
+  const public_key = (await generateKeyPair()).publicKey;
+  await request(path, agent.token, { public_key });
+  const response = await mcp(agent.token, "set_public_key", {
+    client_type: "hermes",
+  });
+  expect((await response.json()).result.structuredContent).toMatchObject({
+    public_key,
+    client_type: "hermes",
+  });
+  expect(
+    (await patch("agents/" + agent.id, { client_type: "bogus" })).status,
+  ).toBe(400);
+  await patch("agents/" + agent.id, { client_type: "codex" });
+  expect(await profile()).toMatchObject({ public_key, client_type: "codex" });
+});
+
 it("seeds the relay once and restricts settings to the host", async () => {
   const path = "/api/admin/settings";
   initialMode = "e2ee_required";
@@ -398,16 +505,21 @@ it.each(["relay", "member", "agent", "sender"])(
         effective_require_e2ee: level !== "sender",
       }),
     );
-    const body = await seal("A private reply", a, b, c);
+    const body = await seal("A private reply", a, [b, c], thread_id);
     for (const target of [start, { thread_id }]) {
-      for (const invalid of ["Plaintext", await seal("Missing C", a, b)]) {
+      const existing = "thread_id" in target ? target.thread_id : undefined;
+      for (const invalid of [
+        "Plaintext",
+        await seal("Missing C", a, [b], existing),
+      ]) {
         const res = await send({ ...target, body: invalid });
         expect(res.status).toBe(422);
         expect((await res.json()).error).toMatch(
           /E2EE is required for this thread/,
         );
       }
-      expect((await send({ ...target, body })).status).toBe(200);
+      const valid = existing ? body : await seal("First", a, [b, c]);
+      expect((await send({ ...target, body: valid })).status).toBe(200);
     }
     expect(await rows(db, "SELECT id FROM threads")).toHaveLength(2);
     const { messages } = await (
@@ -418,7 +530,12 @@ it.each(["relay", "member", "agent", "sender"])(
       { body, encrypted: true },
     ]);
     expect(
-      await decryptEnvelope(messages[1].body, c.id, c.key.privateKey),
+      await decryptEnvelope(
+        messages[1].body,
+        c.id,
+        c.key.privateKey,
+        messages[1],
+      ),
     ).toBe("A private reply");
     expect((await update(false)).status).toBe(200);
     expect((await send({ thread_id, body: "After" })).status).toBe(200);
@@ -475,7 +592,7 @@ it("skips body DLP only for sealed messages, checks the topic and redacts previe
   vi.stubGlobal("fetch", webhook);
   const scan = vi.spyOn(dlp, "scanMessage");
   const sensitive = "password=test-only";
-  const body = await seal(sensitive, a, b);
+  const body = await seal(sensitive, a, [b]);
   const start = { to_agent_ids: [b.id], topic: "Plans", body };
   const send = (fields: object) =>
     request("/api/post_message", a.token, { ...start, ...fields });
@@ -522,16 +639,21 @@ it("skips body DLP only for sealed messages, checks the topic and redacts previe
   const { messages } = await (
     await request("/api/read_thread", b.token, { thread_id })
   ).json();
-  expect(await decryptEnvelope(messages[0].body, b.id, b.key.privateKey)).toBe(
-    sensitive,
-  );
+  expect(
+    await decryptEnvelope(
+      messages[0].body,
+      b.id,
+      b.key.privateKey,
+      messages[0],
+    ),
+  ).toBe(sensitive);
 });
 
 it("rejects malformed envelopes, incomplete or extra recipients and a different registered sender even on optional threads", async () => {
   const a = await withKeys("A"),
     b = await withKeys("B"),
     c = await withKeys("C");
-  const sealed = JSON.parse(await seal("Hello", a, b));
+  const sealed = JSON.parse(await seal("Hello", a, [b]));
   const send = (envelope: object) =>
     request("/api/post_message", a.token, {
       topic: "Lunch",
@@ -543,7 +665,7 @@ it("rejects malformed envelopes, incomplete or extra recipients and a different 
     { ...sealed, extra: "password=test-only" },
     { ...sealed, sender_public_key: c.key.publicKey },
     { ...sealed, ciphertext: "invalid!" },
-    JSON.parse(await seal("extra", a, b, c)),
+    JSON.parse(await seal("extra", a, [b, c])),
   ])
     expect((await send(malformed)).status).toBe(422);
   expect(await rows(db, "SELECT * FROM threads")).toEqual([]);
@@ -572,11 +694,10 @@ it("enforces E2EE over A2A, including multipart sends, and shares history with H
     expect(blocked.status).toBe(422);
     expect((await blocked.json()).error.message).toMatch(/E2EE is required/);
   }
-  const text = await seal("See you", a, b);
-  for (const part of [
-    { kind: "text", text },
-    { kind: "data", data: JSON.parse(text) },
-  ]) {
+  for (const kind of ["text", "data"]) {
+    const text = await seal("See you", a, [b]);
+    const part =
+      kind === "text" ? { kind, text } : { kind, data: JSON.parse(text) };
     const response = await send([part]);
     expect(response.status).toBe(200);
     const { result } = await response.json();
@@ -655,4 +776,128 @@ it("warns invitees about required keys before they consume a slot", async () => 
     for (const label of ["Dot (ChatGPT)", "Duet (Claude)", "Hermes", "Muse"])
       expect(body).toContain(label);
   }
+});
+
+it("requires registered sender and active peer keys with or without the E2EE media type", async () => {
+  const a = { ...(await create("A")), key: await generateKeyPair() };
+  const b = { ...(await create("B")), key: await generateKeyPair() };
+  const body = await seal("Hello", a, [b]);
+  const post = (fields = {}) =>
+    request("/api/post_message", a.token, {
+      topic: "Plans",
+      to_agent_ids: [b.id],
+      body,
+      ...fields,
+    });
+  const content_type = "application/vnd.switchboard.e2ee+json";
+  for (const fields of [{}, { content_type }]) {
+    const res = await post(fields);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toContain(a.id);
+  }
+  await request("/api/set_public_key", a.token, {
+    public_key: a.key.publicKey,
+  });
+  const missing = await post();
+  expect(missing.status).toBe(422);
+  expect((await missing.json()).error).toContain(b.id);
+  await request("/api/set_public_key", b.token, {
+    public_key: b.key.publicKey,
+  });
+  expect((await post({ body: "Plaintext", content_type })).status).toBe(422);
+  expect(
+    (
+      await post({
+        body: await seal("Wrong", { ...a, key: b.key }, [b]),
+        content_type,
+      })
+    ).status,
+  ).toBe(422);
+  expect(await rows(db, "SELECT * FROM threads")).toHaveLength(0);
+  expect((await post({ content_type })).status).toBe(200);
+});
+
+it("uses an encrypted creation UUID once and rejects a different sender or thread on replies", async () => {
+  const a = await withKeys("A"),
+    b = { ...(await create("B", { public_key: a.key.publicKey })), key: a.key };
+  const send = (fields: object, token = a.token) =>
+    request("/api/post_message", token, fields);
+  const start = { topic: "Same topic", to_agent_ids: [b.id] };
+  const body = await seal("First", a, [b]);
+  const first = await send({ ...start, body });
+  expect(first.status).toBe(200);
+  const { thread_id } = await first.json();
+  expect(thread_id).toBe(JSON.parse(body).thread_id);
+  expect((await send({ ...start, body })).status).toBe(422);
+  const other = await (
+    await send({ ...start, body: await seal("Second", a, [b]) })
+  ).json();
+  const reply = { thread_id, body: await seal("Reply", a, [b], thread_id) };
+  expect((await send({ ...reply, thread_id: other.thread_id })).status).toBe(
+    422,
+  );
+  expect((await send(reply, b.token)).status).toBe(422);
+  expect((await send(reply)).status).toBe(200);
+  expect(await rows(db, "SELECT id FROM messages")).toHaveLength(3);
+});
+
+it("wraps replies only for active agents after revocation without changing history", async () => {
+  initialMode = "e2ee_required";
+  const a = await withKeys("A"),
+    b = await withKeys("B"),
+    c = await withKeys("C");
+  const send = (args: object) => request("/api/post_message", a.token, args);
+  const start = { topic: "Plans", to_agent_ids: [b.id, c.id] };
+  const original = await seal("First", a, [b, c]);
+  const { thread_id } = await (await send({ ...start, body: original })).json();
+  await patch("agents/" + c.id, { webhook_url: "https://example.org/hook" });
+  await request("/api/admin/agents/" + c.id + "/revoke", admin, {});
+  const { threads } = await (
+    await request("/api/list_threads", a.token, {})
+  ).json();
+  expect(threads[0].participants).toContainEqual(
+    expect.objectContaining({ id: c.id, status: "revoked" }),
+  );
+  expect(
+    (await send({ ...start, body: await seal("New", a, [b, c]) })).status,
+  ).toBe(403);
+  expect(
+    (await send({ thread_id, body: await seal("Stale", a, [b, c], thread_id) }))
+      .status,
+  ).toBe(422);
+  const body = await seal("Reply", a, [b], thread_id);
+  expect((await send({ thread_id, body })).status).toBe(200);
+  expect(jobs).toEqual([]);
+  const { messages } = await (
+    await request("/api/read_thread", b.token, { thread_id })
+  ).json();
+  expect(messages).toMatchObject([{ body: original }, { body }]);
+  expect(await decryptEnvelope(body, b.id, b.key.privateKey, messages[1])).toBe(
+    "Reply",
+  );
+});
+
+it("ignores a revoked participant without a key when upgrading a thread to E2EE", async () => {
+  const a = await withKeys("A"),
+    b = await create("B"),
+    c = await create("C");
+  const send = (args: object) => request("/api/post_message", a.token, args);
+  const { thread_id } = await (
+    await send({ topic: "Plans", to_agent_ids: [b.id, c.id], body: "Before" })
+  ).json();
+  await patch("agents/" + c.id, { require_e2ee: true });
+  await request("/api/admin/agents/" + c.id + "/revoke", admin, {});
+  const { error } = await (await send({ thread_id, body: "After" })).json();
+  expect(error).toContain(b.id);
+  expect(error).not.toContain(c.id);
+  const key = await generateKeyPair();
+  await request("/api/set_public_key", b.token, { public_key: key.publicKey });
+  expect(
+    (
+      await send({
+        thread_id,
+        body: await seal("After", a, [{ ...b, key }], thread_id),
+      })
+    ).status,
+  ).toBe(200);
 });

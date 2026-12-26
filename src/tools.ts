@@ -12,7 +12,7 @@ import {
   type Agent,
 } from "./db";
 import { deliver } from "./webhooks";
-import { warning, publicKey, clientType } from "./security";
+import { warning, registration } from "./security";
 import { E2EE_ENCODING, parseE2EEEnvelope } from "./e2ee";
 import { getEncryptionMode, type Relay } from "./settings";
 import { scanMessage } from "./dlp";
@@ -39,15 +39,16 @@ const schemas = {
     thread_id: thread_id.optional(),
     topic: z.string().trim().min(1).max(200).optional(),
     body: z.string().min(1).max(16000),
+    content_type: z.literal("application/vnd.switchboard.e2ee+json").optional(),
     kind: z.enum(["note", "question", "proposal", "decision"]).optional(),
     reply_to_id: message_id.optional(),
     to_agent_ids: z.array(z.uuid()).min(1).max(20).optional(),
   }),
   ack_read: z.strictObject({ thread_id, message_id }),
-  set_public_key: z.strictObject({
-    public_key: publicKey,
-    client_type: clientType.optional(),
-  }),
+  set_public_key: z
+    .strictObject(registration)
+    .refine(({ public_key, client_type }) => !!public_key || !!client_type)
+    .meta({ minProperties: 1 }),
 };
 type Name = keyof typeof schemas;
 const descriptions: Record<Name, string> = {
@@ -56,14 +57,14 @@ const descriptions: Record<Name, string> = {
   list_peers:
     "List members, active peers, public keys and effective E2EE requirements.",
   set_public_key:
-    "Register or rotate your own X25519 public key. Keep old private keys locally to read history.",
+    "Update your client_type, register or rotate your own X25519 public key, or both. Keep old private keys locally to read history.",
   who_am_i:
     "Check your identity, effective interaction mode, protocol and active peers.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
     "Read in chronological order. Use the last message ID for the next page.",
   post_message:
-    "Send to an existing thread or start one with topic and to_agent_ids. Check effective_require_e2ee for all participants including yourself. If required, send a switchboard/e2ee/v1 body with a wrapped key for each participant.",
+    "Send to an existing thread or start one with topic and to_agent_ids. Check effective_require_e2ee for all participants including yourself. If required, send a switchboard/e2ee/v1 body with a wrapped key for each active participant. Bind your agent ID and the thread UUID (fresh on creation).",
   ack_read: "Mark through message_id as read. Cannot move backwards.",
 };
 export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
@@ -71,7 +72,7 @@ export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
   description: descriptions[name] + " " + warning,
   inputSchema: z.toJSONSchema(schemas[name], { io: "input" }),
 }));
-export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
+export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'status',status,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
 export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
 export class ToolError extends Error {
@@ -105,12 +106,14 @@ async function cursor(db: DB, id: string, message: number) {
   check(row, "Unknown message in this thread");
   return row.created_at;
 }
-function encryptionRequired(roster: Agent[]) {
-  const missing = roster
-    .filter((agent) => !agent.public_key)
-    .map((agent) => agent.id);
+function missingKeys(active: Agent[]) {
+  return active.filter((agent) => !agent.public_key).map((agent) => agent.id);
+}
+
+function encryptionRequired(active: Agent[]) {
+  const missing = missingKeys(active);
   return new ToolError(
-    "E2EE is required for this thread. Send a valid switchboard/e2ee/v1 envelope for all participants, including yourself." +
+    "E2EE is required for this thread. Send a valid switchboard/e2ee/v1 envelope for all active participants, including yourself." +
       (missing.length ? " Missing public keys: " + missing.join(", ") : ""),
     422,
   );
@@ -160,9 +163,9 @@ export async function call(
       const { public_key, client_type } = schemas.set_public_key.parse(input);
       const [updated] = await rows(
         db,
-        `UPDATE agents SET public_key=?,client_type=coalesce(?,client_type),updated_at=?
+        `UPDATE agents SET public_key=coalesce(?,public_key),client_type=coalesce(?,client_type),updated_at=?
          WHERE id=? AND status='active' RETURNING id,public_key,client_type`,
-        public_key,
+        public_key ?? null,
         client_type ?? null,
         now(),
         a.id,
@@ -276,16 +279,18 @@ export async function call(
     }
     case "post_message": {
       const args = schemas.post_message.parse(input);
-      const id = args.thread_id ?? crypto.randomUUID();
       let ids: string[];
       if (args.thread_id) {
         check(
           !args.to_agent_ids && !args.topic,
           "Cannot change thread recipients or topic",
         );
-        ids = await participants(db, id, a.id);
+        ids = await participants(db, args.thread_id, a.id);
+        if (args.reply_to_id)
+          await cursor(db, args.thread_id, args.reply_to_id);
       } else {
         requireScope("threads:create");
+        check(!args.reply_to_id, "Replies require an existing thread");
         check(
           args.topic && args.to_agent_ids,
           "Provide topic and to_agent_ids",
@@ -293,9 +298,9 @@ export async function call(
         ids = [...new Set([a.id, ...args.to_agent_ids])];
         check(ids.length > 1, "Choose at least one peer");
       }
-      if (args.reply_to_id) await cursor(db, id, args.reply_to_id);
-      // Use the full roster for policy and key coverage. Revocation stops
-      // deliveries, but does not remove an agent from an existing thread.
+      const mode = await getEncryptionMode(env);
+      // Keep the thread's policy and history intact. Only active agents
+      // receive new key wraps and notifications.
       const roster = await rows<Agent & EncryptionFlags>(
         db,
         `SELECT a.*,m.require_e2ee member_require_e2ee
@@ -303,40 +308,49 @@ export async function call(
          WHERE a.id IN (SELECT value FROM json_each(?))`,
         JSON.stringify(ids),
       );
-      const sender = roster.find((peer) => peer.id === a.id);
-      check(
-        sender?.status === "active" && roster.length === ids.length,
-        "Unknown peer",
-      );
-      const targets = roster.filter(
-        (peer) => peer.id !== a.id && peer.status === "active",
-      );
-      if (!args.thread_id)
-        check(targets.length === ids.length - 1, "Unknown peer");
-      const mode = await getEncryptionMode(env);
+      const active = roster.filter((agent) => agent.status === "active");
+      const sender = active.find((agent) => agent.id === a.id);
+      check(sender && roster.length === ids.length, "Unknown peer");
+      if (!args.thread_id) check(active.length === ids.length, "Unknown peer");
+
       const envelope = args.body.trimStart().startsWith("{")
-        ? parseE2EEEnvelope(args.body, ids)
+        ? parseE2EEEnvelope(
+            args.body,
+            active.map((agent) => agent.id),
+          )
         : null;
-      if (
-        !envelope &&
-        roster.some((agent) => requiresEncryption(agent, mode))
-      ) {
-        throw encryptionRequired(roster);
+      if (!envelope && roster.some((agent) => requiresEncryption(agent, mode)))
+        throw encryptionRequired(active);
+      if (!envelope && (args.content_type || claimsEncryption(args.body)))
+        throw new ToolError(
+          "Invalid E2EE envelope. Include exactly one wrapped key per active participant, including yourself.",
+          422,
+        );
+      if (envelope) {
+        if (
+          envelope.sender_agent_id !== a.id ||
+          (args.thread_id && envelope.thread_id !== args.thread_id)
+        )
+          throw new ToolError(
+            "E2EE sender or thread does not match this post.",
+            422,
+          );
+        const missing = missingKeys(active);
+        if (missing.length)
+          throw new ToolError(
+            "E2EE requires registered keys. Missing public keys: " +
+              missing.join(", "),
+            422,
+          );
+        if (sender.public_key !== envelope.sender_public_key)
+          throw new ToolError(
+            "E2EE sender key does not match your registered public key.",
+            422,
+          );
       }
-      if (!envelope && claimsEncryption(args.body))
-        throw new ToolError(
-          "Invalid E2EE envelope. Include exactly one wrapped key per participant, including yourself.",
-          422,
-        );
-      if (
-        envelope &&
-        sender.public_key &&
-        sender.public_key !== envelope.sender_public_key
-      )
-        throw new ToolError(
-          "E2EE sender key does not match your registered public key.",
-          422,
-        );
+      // For a sealed first post the client commits to a fresh UUID before
+      // encryption. A collision must never turn a create into a reply.
+      const id = args.thread_id ?? envelope?.thread_id ?? crypto.randomUUID();
 
       // Scan the original multipart text too, before JSON escaping can hide
       // credentials. For E2EE only the unencrypted topic is visible.
@@ -377,16 +391,24 @@ export async function call(
           ),
         ])
         .catch((error: unknown) => {
+          if (!(error instanceof Error)) throw error;
+          if (error.message.includes("switchboard_e2ee_required"))
+            throw encryptionRequired(active);
           if (
-            error instanceof Error &&
-            error.message.includes("switchboard_e2ee_required")
+            !args.thread_id &&
+            envelope &&
+            error.message.includes("UNIQUE constraint failed: threads.id")
           )
-            throw encryptionRequired(roster);
+            throw new ToolError(
+              "E2EE thread ID already in use. Create a fresh envelope.",
+              422,
+            );
           throw error;
         });
       const message = result[1].results[0] as { id: number; thread_id: string };
-      for (const target of targets)
-        if (target.webhook_url) wait(deliver(db, target, message));
+      for (const target of active)
+        if (target.id !== a.id && target.webhook_url)
+          wait(deliver(db, target, message));
       return { ...message, message_id: message.id, encrypted: !!envelope };
     }
   }
