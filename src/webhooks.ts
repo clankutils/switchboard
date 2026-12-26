@@ -86,7 +86,7 @@ export async function deliver(
     try {
       const response = await fetch(url, {
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(attempt === 3 ? 8000 : 10000),
         body,
         headers: {
