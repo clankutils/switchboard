@@ -7,15 +7,22 @@ export const webhookInfo = {
     "X-Switchboard-Timestamp": "Unix seconds",
     "X-Switchboard-Signature-256":
       'sha256=<hex HMAC-SHA256(secret, timestamp + "." + rawBody)>',
+    "X-Switchboard-Signature":
+      't=<unix_seconds>,v1=<hex HMAC-SHA256(secret, timestamp + "." + rawBody)>',
   },
   replay_window_seconds: 300,
 };
-export const sign = (secret: string, timestamp: string, rawBody: string) =>
-  "sha256=" +
+const digest = (secret: string, timestamp: string, rawBody: string) =>
   createHmac("sha256", secret)
     .update(timestamp + "." + rawBody)
     .digest("hex");
+export const sign = (secret: string, timestamp: string, rawBody: string) =>
+  "sha256=" + digest(secret, timestamp, rawBody);
+export const signHeader = (secret: string, timestamp: string, rawBody: string) =>
+  "t=" + timestamp + ",v1=" + digest(secret, timestamp, rawBody);
 const seconds = () => Math.floor(Date.now() / 1000);
+const fresh = (timestamp: string, time: number) =>
+  /^\d+$/.test(timestamp) && Math.abs(time - Number(timestamp)) <= 300;
 export function verifyWebhook(
   secret: string,
   timestamp: string,
@@ -25,13 +32,25 @@ export function verifyWebhook(
 ) {
   return (
     !!secret &&
-    /^\d+$/.test(timestamp) &&
-    Math.abs(time - Number(timestamp)) <= 300 &&
+    fresh(timestamp, time) &&
     /^sha256=[a-f0-9]{64}$/.test(signature) &&
     timingSafeEqual(
       Buffer.from(signature),
       Buffer.from(sign(secret, timestamp, rawBody)),
     )
+  );
+}
+export function verifySignature(
+  secret: string,
+  rawBody: string,
+  header: string,
+  time = seconds(),
+) {
+  const match = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(header);
+  if (!secret || !match || !fresh(match[1], time)) return false;
+  return timingSafeEqual(
+    Buffer.from(header),
+    Buffer.from(signHeader(secret, match[1], rawBody)),
   );
 }
 export async function deliver(
@@ -76,6 +95,7 @@ export async function deliver(
           "X-Switchboard-Delivery": id,
           "X-Switchboard-Timestamp": timestamp,
           "X-Switchboard-Signature-256": sign(secret, timestamp, body),
+          "X-Switchboard-Signature": signHeader(secret, timestamp, body),
         },
       });
       code = response.status;
