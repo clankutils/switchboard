@@ -7,6 +7,7 @@ import {
   join,
   skillPath,
 } from "./invites";
+import { a2aUrls, mountA2A } from "./a2a";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -32,7 +33,7 @@ import skill from "../onboarding/http-skill.md?raw";
 import remote from "../onboarding/remote-mcp.md?raw";
 import http from "../onboarding/http-api.md?raw";
 
-type Env = {
+export type Env = {
   Bindings: {
     DB: DB;
     ADMIN_TOKEN: string;
@@ -74,6 +75,7 @@ app.get("/.well-known/switchboard.json", (c) =>
     protocol_version: version,
     skill_url: originOf(c) + skillPath,
     mcp_path: "/mcp",
+    ...a2aUrls(originOf(c)),
     tools: tools.map((t) => t.name),
     webhook: webhookInfo,
     directory_path: "/api/list_peers",
@@ -122,6 +124,7 @@ const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   c.set("agent", agent);
   await next();
 };
+mountA2A(app, originOf, authenticate);
 for (const { name } of tools) {
   if (name === "create_invite") continue;
   app.post("/api/" + name, authenticate, async (c) => {
