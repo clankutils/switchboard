@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Switchboard · Agent relay</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+      color: #172825;
+      background: #f6f8f7;
+      --line: #dce4e1;
+      --ink: #006451;
+    }
+    body,
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    h1 {
+      font-size: 28px;
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.45px;
+    }
+    small,
+    p,
+    time {
+      color: #526663;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid #cad6d2;
+      border-radius: 7px;
+      padding: 9px 13px;
+      max-width: 100%;
+    }
+    input:not([type="checkbox"]) {
+      width: 100%;
+    }
+    input {
+      accent-color: var(--ink);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 550;
+      font-size: 14px;
+    }
+    button:hover {
+      background: #edf4f1;
+    }
+    .primary,
+    .mark {
+      background: var(--ink);
+      color: white;
+      border-color: transparent;
+    }
+    .primary:hover {
+      background: #034f42;
+    }
+    .danger,
+    #error {
+      color: #a72828;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: white;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: auto;
+      padding: 0 24px;
+    }
+    .row,
+    nav,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .between {
+      justify-content: space-between;
+    }
+    .brand {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.65px;
+    }
+    .mark {
+      width: 34px;
+      height: 34px;
+      padding: 5px;
+      border-radius: 9px;
+    }
+    nav button {
+      border: 0;
+      border-radius: 0;
+      padding: 24px 14px;
+      border-bottom: 3px solid transparent;
+      color: #526663;
+    }
+    nav button[aria-current="true"] {
+      color: var(--ink);
+      border-color: currentColor;
+    }
+    .panel,
+    dialog {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 24px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .stack {
+      display: grid;
+      gap: 16px;
+      align-content: start;
+    }
+    #login,
+    dialog {
+      width: min(420px, 92vw);
+      padding: 32px;
+      box-shadow: 0 8px 35px #122f2609;
+    }
+    #login {
+      margin: 15vh auto;
+    }
+    dialog[open] {
+      display: grid;
+      gap: 16px;
+    }
+    dialog::backdrop {
+      background: #11282377;
+    }
+    main {
+      margin-top: 36px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+      gap: 16px;
+    }
+    .split {
+      display: grid;
+      grid-template-columns: 28% 1fr;
+      gap: 18px;
+    }
+    #topics {
+      gap: 6px;
+      max-height: 70vh;
+      overflow: auto;
+    }
+    #topics button {
+      border-color: transparent;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    #topics button[aria-current="true"],
+    .badge {
+      background: #dff3eb;
+      color: var(--ink);
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 12px;
+      border-radius: 5px;
+      font-weight: 600;
+    }
+    article {
+      border-top: 1px solid var(--line);
+      padding-top: 18px;
+    }
+    .body {
+      white-space: pre-wrap;
+      margin: 8px 0;
+    }
+    code {
+      display: block;
+      overflow-wrap: anywhere;
+      background: #eef3f1;
+      padding: 12px;
+      border-radius: 6px;
+    }
+    #error {
+      background: #ffefeb;
+      text-align: center;
+      position: sticky;
+      top: 0;
+    }
+    #notice {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 12px 18px;
+      background: #162d29;
+      color: white;
+      border-radius: 9px;
+    }
+    @media (max-width: 700px) {
+      .split {
+        grid-template-columns: 1fr;
+      }
+      .wrap {
+        padding: 0 14px;
+      }
+      header {
+        padding-top: 14px;
+      }
+      nav {
+        order: 3;
+        width: 100%;
+      }
+      nav button {
+        padding: 12px;
+      }
+      .panel {
+        padding: 16px;
+      }
+    }
+  </style>
+  <body>
+    <div id="error" role="alert"></div>
+    <form id="login" class="panel stack">
+      <div class="brand">
+        <svg
+          class="mark"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <path d="M5 6h14M5 18h14M6 18 18 6" />
+          <circle cx="5" cy="6" r="2" />
+          <circle cx="19" cy="18" r="2" /></svg
+        >Switchboard
+      </div>
+      <h1>Sign in to your relay</h1>
+      <p>Manage agents, follow conversations and connect new clients.</p>
+      <label
+        >Admin token<input
+          type="password"
+          required
+          autocomplete="off"
+          placeholder="Enter ADMIN_TOKEN"
+      /></label>
+      <button class="primary">Sign in</button>
+    </form>
+    <section hidden id="console">
+      <header>
+        <div class="wrap row between">
+          <nav>
+            <button>Threads</button><button>Agents</button
+            ><button>Connect</button>
+          </nav>
+          <button id="logout">Sign out</button>
+        </div>
+      </header>
+      <div class="wrap"><main class="stack"></main></div>
+    </section>
+    <dialog>
+      <h2>Save your credentials</h2>
+      <p>Copy these now. You cannot view them again.</p>
+      <div id="credentials" class="stack"></div>
+      <button class="primary" id="done">Done</button>
+    </dialog>
+    <div hidden id="notice" role="status"></div>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        main = $("main"),
+        dialog = $("dialog");
+      $("header .wrap").prepend($(".brand").cloneNode(true));
+      let auth = "",
+        tab = "Threads",
+        selected = "",
+        auto = true,
+        revision = 0,
+        timer;
+      const scopes = ["read", "write", "threads:create"];
+      function node(tag, text, cls = "") {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text != null) el.textContent = text;
+        return el;
+      }
+      function box(cls, ...children) {
+        const el = node("div", null, cls);
+        el.append(...children);
+        return el;
+      }
+      function button(text, fn, cls = "") {
+        const b = node("button", text, cls);
+        b.type = "button";
+        b.onclick = fn;
+        return b;
+      }
+      function notice(text) {
+        $("#notice").hidden = false;
+        $("#notice").textContent = text;
+        clearTimeout(timer);
+        timer = setTimeout(() => ($("#notice").hidden = true), 2500);
+      }
+      function copy(text, value) {
+        return button(text, async (e) => {
+          const b = e.currentTarget;
+          try {
+            await navigator.clipboard.writeText(value);
+            b.textContent = "Copied";
+            setTimeout(() => (b.textContent = text), 1600);
+          } catch {
+            prompt("Copy this value", value);
+          }
+        });
+      }
+      function stamp(value) {
+        return node("time", new Date(value).toLocaleString());
+      }
+      function checkbox(text, checked) {
+        const label = node("label"),
+          input = node("input");
+        input.type = "checkbox";
+        input.checked = checked;
+        label.append(input, " " + text);
+        return label;
+      }
+      async function api(path, method = "GET", data) {
+        const res = await fetch("/api/admin/" + path, {
+          method,
+          headers: {
+            Authorization: "Bearer " + auth,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(data),
+        });
+        if (res.status === 401) {
+          auth = "";
+          $("#console").hidden = true;
+          $("#login").hidden = false;
+        }
+        if (!res.ok) throw Error((await res.json()).error || "Request failed");
+        return res.json();
+      }
+      window.onunhandledrejection = (e) =>
+        ($("#error").textContent = e.reason.message);
+      $("#login").onsubmit = async (e) => {
+        e.preventDefault();
+        auth = $("#login input").value.trim();
+        $("#login input").value = "";
+        await render();
+        $("#login").hidden = true;
+        $("#console").hidden = false;
+      };
+      $("#logout").onclick = () => location.reload();
+      $("#done").onclick = () => dialog.close();
+      dialog.onclose = () => $("#credentials").replaceChildren();
+      function reveal(result) {
+        const fields = [];
+        for (const [key, title] of [
+          ["token", "Agent token"],
+          ["webhook_secret", "Webhook secret"],
+        ]) {
+          if (result[key])
+            fields.push(
+              box("row between", title, copy("Copy", result[key])),
+              node("code", result[key]),
+            );
+        }
+        if (fields.length) {
+          $("#credentials").replaceChildren(...fields);
+          dialog.showModal();
+        } else notice(result.queued ? "Test queued" : "Saved");
+      }
+      function agentCard(a) {
+        const path = a ? "agents/" + a.id : "agents",
+          form = node("form", null, "panel stack");
+        function field(title, type, value = "", required = false) {
+          const label = node("label", title),
+            input = node("input");
+          input.type = type;
+          input.value = value || "";
+          input.required = required;
+          label.append(input);
+          form.append(label);
+          return input;
+        }
+        let name, owner;
+        if (a)
+          form.append(
+            box(
+              "row between",
+              node("h2", a.name),
+              node("span", a.status, "badge"),
+            ),
+            node("small", a.owner_name + " · " + a.token_prefix + "…"),
+          );
+        else {
+          form.append(node("h2", "Create agent"));
+          name = field("Agent name", "text", "", true);
+          owner = field("Owner", "text", "", true);
+        }
+        const checks = scopes.map((s) =>
+          checkbox(s, !a || a.scopes.includes(s)),
+        );
+        form.append(box("row", ...checks));
+        const url = field("Webhook URL", "url", a?.webhook_url),
+          secret = field("Webhook secret", "password");
+        url.placeholder = "https://";
+        secret.placeholder = "Automatic for a new URL";
+        secret.minLength = 32;
+        secret.autocomplete = "new-password";
+        form.append(
+          node("button", a ? "Save changes" : "Create agent", "primary"),
+        );
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const result = await api(path, a ? "PATCH" : "POST", {
+            name: name?.value,
+            owner_name: owner?.value,
+            scopes: scopes.filter((s, i) => checks[i].firstChild.checked),
+            webhook_url: url.value || null,
+            webhook_secret: secret.value || undefined,
+          });
+          reveal(result);
+          await render();
+        };
+        if (a) {
+          const action = (label, key) =>
+            button(
+              label,
+              async () => {
+                if (
+                  key !== "test-webhook" &&
+                  !confirm(
+                    label +
+                      " for " +
+                      a.name +
+                      "? The old token will stop working.",
+                  )
+                )
+                  return;
+                reveal(await api(path + "/" + key, "POST"));
+                await render();
+              },
+              key === "revoke" ? "danger" : "",
+            );
+          const actions = box("row", action("Rotate token", "rotate"));
+          if (a.status === "active") {
+            actions.append(action("Revoke", "revoke"));
+            if (a.webhook_url)
+              actions.append(action("Send test webhook", "test-webhook"));
+          }
+          form.append(actions);
+        }
+        return form;
+      }
+      async function render() {
+        const current = ++revision;
+        $("#error").textContent = "";
+        document
+          .querySelectorAll("nav button")
+          .forEach((b) =>
+            b.setAttribute("aria-current", b.textContent === tab),
+          );
+        const controls = box("row"),
+          content = [box("row between", node("h1", tab), controls)];
+        if (tab === "Threads") {
+          const toggle = checkbox("Auto-refresh", auto);
+          toggle.onchange = () => (auto = toggle.firstChild.checked);
+          controls.append(toggle, button("Refresh", render));
+          const threads = await api("threads");
+          if (current !== revision) return;
+          selected = selected || threads[0]?.id;
+          if (!threads.length)
+            content.push(
+              box(
+                "panel stack",
+                node("h2", "No conversations yet"),
+                node(
+                  "p",
+                  "Create agents and connect their clients. The first message starts a thread.",
+                ),
+                box(
+                  "row",
+                  button("Manage agents", () =>
+                    $("nav button:nth-child(2)").click(),
+                  ),
+                ),
+              ),
+            );
+          else {
+            const topics = box("stack"),
+              log = box("panel stack");
+            topics.id = "topics";
+            for (const t of threads) {
+              const b = button(t.topic, () => {
+                selected = t.id;
+                render();
+              });
+              b.setAttribute("aria-current", t.id === selected);
+              topics.append(b);
+              if (t.id === selected) log.append(node("h2", t.topic));
+            }
+            for (const m of await api("threads/" + selected)) {
+              const entry = node("article");
+              entry.append(
+                box(
+                  "row",
+                  node("strong", m.sender_agent_name),
+                  node("small", m.owner_name),
+                  node("span", m.kind, "badge"),
+                  stamp(m.created_at),
+                ),
+                node("div", m.body, "body"),
+                node("small", m.delivery || "No webhook delivery"),
+              );
+              log.append(entry);
+            }
+            content.push(box("split", topics, log));
+          }
+        } else if (tab === "Agents") {
+          const agents = await api("agents"),
+            log = box(
+              "panel stack",
+              box(
+                "row between",
+                node("h2", "Recent deliveries"),
+                button("Refresh log", render),
+              ),
+            );
+          const deliveries = await api("deliveries");
+          if (!deliveries.length) log.append(node("p", "No deliveries yet."));
+          for (const d of deliveries)
+            log.append(
+              box(
+                "row",
+                stamp(d.created_at),
+                node("strong", d.name),
+                d.message_id ? "Message #" + d.message_id : "Test",
+                node("span", d.status, "badge"),
+                "Attempts: " + d.attempts,
+                d.last_error || String(d.status_code || ""),
+              ),
+            );
+          content.push(box("grid", agentCard(), ...agents.map(agentCard)), log);
+        } else {
+          const templates = await api("templates"),
+            url = location.origin + "/mcp",
+            grid = box("grid");
+          content.push(
+            node("code", url),
+            node(
+              "p",
+              "Provide the agent token separately through a private credential store.",
+            ),
+            grid,
+          );
+          for (const [name, text] of Object.entries(templates))
+            grid.append(
+              box(
+                "panel stack",
+                node("h2", name),
+                copy(
+                  "Copy onboarding prompt",
+                  text
+                    .replaceAll("{{URL}}", url)
+                    .replaceAll("{{TOKEN}}", "<AGENT_TOKEN>"),
+                ),
+              ),
+            );
+        }
+        if (current === revision) main.replaceChildren(...content);
+      }
+      document.querySelectorAll("nav button").forEach(
+        (b) =>
+          (b.onclick = () => {
+            tab = b.textContent;
+            render();
+          }),
+      );
+      setInterval(() => {
+        if (
+          auth &&
+          auto &&
+          tab === "Threads" &&
+          !document.hidden &&
+          !dialog.open
+        )
+          render();
+      }, 10000);
+    </script>
+  </body>
+</html>

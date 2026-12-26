@@ -1,0 +1,8 @@
+.npm-cache/
+node_modules/
+dist/
+.env*
+.dev.vars*
+*.sqlite*
+.wrangler/
+wrangler.local.json

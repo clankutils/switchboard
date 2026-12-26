@@ -1,0 +1,33 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import type { DB, Statement, Value } from "./db";
+export function sqlite(file = ":memory:"): DB {
+  const db = new DatabaseSync(file);
+  db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+  type Local = Statement & { execute: () => { results: unknown[] } };
+  function prepare(sql: string, params: Value[] = []): Local {
+    const execute = () => ({ results: db.prepare(sql).all(...params) });
+    return {
+      execute,
+      bind: (...values) => prepare(sql, values),
+      async all() {
+        return execute();
+      },
+    };
+  }
+  // Execute the whole batch synchronously so requests cannot interleave.
+  return {
+    prepare,
+    async batch(statements) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = statements.map((s) => (s as Local).execute());
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
