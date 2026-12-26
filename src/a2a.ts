@@ -2,6 +2,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Env } from "./app";
 import { rows } from "./db";
+import { scanMessage } from "./dlp";
 import { call, ToolError } from "./tools";
 
 const cardPath = "/.well-known/agent.json";
@@ -123,9 +124,10 @@ const getParams = z.strictObject({
   limit: z.int().min(1).max(100).optional(),
 });
 
-// The shared message body is text. Reserve one JSON envelope for structured
-// parts, escaping literal text with the same prefix so it round-trips too.
-const prefix = '{"a2aParts":';
+// Only the versioned envelope reserves a prefix in the shared text body.
+// Unmarked JSON (including an a2aParts field) is ordinary relay text.
+const encoding = "switchboard/a2a-parts/v1";
+const prefix = `{"encoding":"${encoding}",`;
 function encode(input: z.infer<typeof parts>) {
   const [part] = input;
   if (
@@ -134,18 +136,30 @@ function encode(input: z.infer<typeof parts>) {
     !part.text.startsWith(prefix)
   )
     return part.text;
-  return JSON.stringify({ a2aParts: input });
+  return JSON.stringify({ encoding, parts: input });
 }
 function decode(body: string) {
   if (body.startsWith(prefix)) {
     try {
-      const parsed = parts.safeParse(JSON.parse(body)?.a2aParts);
-      if (parsed.success) return parsed.data;
+      const parsed = parts.safeParse(JSON.parse(body).parts);
+      if (parsed.success && encode(parsed.data) === body) return parsed.data;
     } catch {
       // Plain HTTP and MCP messages may contain arbitrary text.
     }
   }
   return [{ kind: "text", text: body }];
+}
+
+// post_message scans the stored body and topic. Check original text too,
+// since escaping quotes or line breaks in JSON can hide credentials.
+function checkMultipartText(input: z.infer<typeof parts>, topic?: string) {
+  const text = input.map((p) => (p.kind === "text" ? p.text : "")).join("\n");
+  const { blocked, categories } = scanMessage(text, topic);
+  if (blocked)
+    throw new ToolError(
+      `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
+      422,
+    );
 }
 
 function task(id: string, metadata = {}) {
@@ -242,9 +256,12 @@ async function dispatch(
     }
     case "message/send": {
       const args = sendParams.parse(params);
+      const target = destination(args);
       const body = encode(args.message.parts);
+      if (body.startsWith(prefix))
+        checkMultipartText(args.message.parts, target.topic);
       const sent = (await run("post_message", {
-        ...destination(args),
+        ...target,
         body,
       })) as { id: number; thread_id: string };
       // Sending requires write only. Never fetch prior messages on this path.
@@ -317,6 +334,8 @@ export function mountA2A(
         if (err instanceof z.ZodError)
           return c.json(error(data, -32602, "Invalid params"));
         if (err instanceof ToolError) {
+          if (err.status === 422)
+            return c.json(error(data, -32602, err.message), err.status);
           if (
             err.message.startsWith("Missing scope:") ||
             err.message === "Thread unavailable"

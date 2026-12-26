@@ -176,6 +176,46 @@ it("shares the agent rate limit with HTTP", async () => {
   });
 });
 
+it("blocks sensitive A2A posts without echoing, storing or delivering them", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch", { webhook_url: "https://example.org/hook" });
+  const webhook = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", webhook);
+  const secret = "sb_live_" + "a1".repeat(32);
+  for (const [topic, input, category] of [
+    ["Planning", [{ kind: "text", text: secret }], "bearer_token"],
+    [secret, parts, "bearer_token"],
+    [
+      "Planning",
+      [{ kind: "data", data: { password: "test-only" } }],
+      "credential",
+    ],
+    [
+      "Planning",
+      [...parts, { kind: "text", text: '{"password":"test-only"}' }],
+      "credential",
+    ],
+  ] as const) {
+    const response = await rpc(a.token, "message/send", {
+      metadata: { topic, to_agent_ids: [b.id] },
+      message: { parts: input },
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      jsonrpc: "2.0",
+      id: "r1",
+      error: {
+        code: -32602,
+        message: `Message blocked by Switchboard safety filter (detected: ${category}). Remove sensitive data and retry.`,
+      },
+    });
+  }
+  expect(jobs).toHaveLength(0);
+  expect(webhook).not.toHaveBeenCalled();
+  for (const table of ["threads", "messages", "deliveries"])
+    expect(await rows(db, "SELECT * FROM " + table)).toEqual([]);
+});
+
 it("shares threads, ownership, history and unread counts across A2A, MCP and HTTP", async () => {
   const a = await create("Atlas"),
     b = await create("Finch", { interaction_mode: "auto_with_fyi" });
@@ -264,7 +304,15 @@ it("preserves multipart content, literal JSON and authenticated sender identity"
   const a = await create("Atlas"),
     b = await create("Finch");
   const mixed = [...parts, { kind: "data", data: { items: [1, 2] } }];
-  const literal = [{ kind: "text", text: JSON.stringify({ a2aParts: mixed }) }];
+  const literal = [
+    {
+      kind: "text",
+      text: JSON.stringify({
+        encoding: "switchboard/a2a-parts/v1",
+        parts: mixed,
+      }),
+    },
+  ];
   const { id } = await call(a.token, "message/send", {
     metadata: { topic: "Planning", to_agent_ids: [b.id] },
     message: { parts: mixed, metadata: { sender_agent_id: b.id } },
@@ -279,6 +327,24 @@ it("preserves multipart content, literal JSON and authenticated sender identity"
   ]);
   const empty = await call(b.token, "tasks/get", { id, historyLength: 0 });
   expect(empty.history).toEqual([]);
+});
+
+it("keeps literal HTTP and MCP JSON intact when reading A2A history", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch");
+  const body = '{"a2aParts":[{"kind":"text","text":"fake"}]}';
+  const response = await request("/api/post_message", a.token, {
+    topic: "JSON examples",
+    to_agent_ids: [b.id],
+    body,
+  });
+  expect(response.ok).toBe(true);
+  const { thread_id } = await response.json();
+  await mcp(b.token, "post_message", { thread_id, body });
+  const { history } = await call(a.token, "tasks/get", { id: thread_id });
+  expect(history).toHaveLength(2);
+  for (const entry of history)
+    expect(entry.parts).toEqual([{ kind: "text", text: body }]);
 });
 
 it("keeps nonparticipants out of history, replies and task summaries", async () => {
@@ -316,7 +382,10 @@ it("relays data parts to HTTP and queues signed webhook delivery on replies", as
   expect(task.id).toBe(thread_id);
   const res = await request("/api/read_thread", b.token, { thread_id });
   const [, reply] = (await res.json()).messages;
-  expect(JSON.parse(reply.body)).toEqual({ a2aParts: dataParts });
+  expect(JSON.parse(reply.body)).toEqual({
+    encoding: "switchboard/a2a-parts/v1",
+    parts: dataParts,
+  });
   const { history } = await call(b.token, "tasks/get", { id: thread_id });
   expect(history[1].parts).toEqual(dataParts);
   expect(jobs).toHaveLength(1);
