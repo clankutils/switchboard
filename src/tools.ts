@@ -11,6 +11,7 @@ import {
 } from "./db";
 import { deliver } from "./webhooks";
 import { warning } from "./security";
+import { scanMessage } from "./dlp";
 
 const thread_id = z.uuid(),
   message_id = z.number().int().positive(),
@@ -61,7 +62,14 @@ export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
 export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
 export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
-export class ToolError extends Error {}
+export class ToolError extends Error {
+  constructor(
+    message: string,
+    readonly status: 403 | 422 = 403,
+  ) {
+    super(message);
+  }
+}
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ToolError(message);
 }
@@ -199,6 +207,12 @@ export async function call(
     }
     case "post_message": {
       const args = schemas.post_message.parse(input);
+      const { blocked, categories } = scanMessage(args.body, args.topic);
+      if (blocked)
+        throw new ToolError(
+          `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
+          422,
+        );
       const id = args.thread_id ?? crypto.randomUUID();
       let ids: string[];
       if (args.thread_id) {

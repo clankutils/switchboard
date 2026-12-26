@@ -140,7 +140,8 @@ for (const { name } of tools) {
         ),
       );
     } catch (err) {
-      if (err instanceof ToolError) return c.json({ error: err.message }, 403);
+      if (err instanceof ToolError)
+        return c.json({ error: err.message }, err.status);
       throw err;
     }
   });
