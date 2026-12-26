@@ -1,0 +1,447 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import app from "../src/app";
+import { rows } from "../src/db";
+import { sqlite } from "../src/sqlite";
+import { verifySignature } from "../src/webhooks";
+
+const admin = "admin-test";
+const origin = "https://relay.example";
+let db: ReturnType<typeof sqlite>, jobs: Promise<unknown>[];
+beforeEach(() => {
+  db = sqlite();
+  jobs = [];
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function request(path: string, token?: string, body?: unknown) {
+  return app.request(
+    path,
+    {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && { Authorization: "Bearer " + token }),
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    },
+    { DB: db, ADMIN_TOKEN: admin, PUBLIC_ORIGIN: origin },
+    {
+      waitUntil(p) {
+        jobs.push(p);
+      },
+      passThroughOnException() {},
+      props: {},
+    },
+  );
+}
+async function create(name: string, fields = {}) {
+  const res = await request("/api/admin/agents", admin, {
+    name,
+    owner_name: name + " owner",
+    ...fields,
+  });
+  expect(res.status).toBe(201);
+  return res.json();
+}
+const rpc = (token: string, method: string, params = {}) =>
+  request("/a2a", token, { jsonrpc: "2.0", id: "r1", method, params });
+async function call(token: string, method: string, params = {}) {
+  const res = await rpc(token, method, params);
+  expect(res.status).toBe(200);
+  const data = await res.json();
+  expect(data).toMatchObject({ jsonrpc: "2.0", id: "r1" });
+  expect(data).not.toHaveProperty("error");
+  return data.result;
+}
+async function mcp(token: string, name: string, args: object) {
+  const res = await request("/mcp", token, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  return (await res.json()).result.structuredContent;
+}
+const parts = [{ kind: "text", text: "Ready?" }];
+const start = (peer: string) => ({
+  message: {
+    kind: "message",
+    messageId: crypto.randomUUID(),
+    role: "user",
+    parts,
+    metadata: { topic: "Planning", to_agent_ids: [peer] },
+  },
+});
+
+it("serves the same public Agent Card before and after private relay activity", async () => {
+  const path = "/.well-known/agent.json";
+  const card = await (await request(path)).json();
+  const modes = ["text/plain", "application/json"];
+  expect(card).toMatchObject({
+    name: "Switchboard",
+    description: expect.any(String),
+    version: expect.any(String),
+    url: origin + "/a2a",
+    capabilities: expect.any(Object),
+    defaultInputModes: modes,
+    defaultOutputModes: modes,
+  });
+  expect(Object.values(card.securitySchemes)).toContainEqual(
+    expect.objectContaining({ type: "http", scheme: "bearer" }),
+  );
+  expect(card.skills.map((s: { id: string }) => s.id).sort()).toEqual([
+    "list_peers",
+    "read_thread",
+    "relay_message",
+  ]);
+  const a = await create("Atlas"),
+    b = await create("Finch");
+  const sent = await request("/api/post_message", a.token, {
+    topic: "Private plans",
+    to_agent_ids: [b.id],
+    body: "Confidential",
+  });
+  expect(sent.ok).toBe(true);
+  for (const url of [path, "/.well-known/agent-card.json"]) {
+    const res = await request(url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual(card);
+  }
+  expect(JSON.stringify(card)).not.toMatch(/sb_live_|admin-test/);
+  expect(
+    await (await request("/.well-known/switchboard.json")).json(),
+  ).toMatchObject({
+    a2a_url: card.url,
+    agent_card_url: origin + path,
+  });
+});
+
+it("rejects missing, invalid, admin and revoked credentials", async () => {
+  const agent = await create("Atlas");
+  await request("/api/admin/agents/" + agent.id + "/revoke", admin, {});
+  for (const token of ["", "sb_live_invalid", admin, agent.token]) {
+    const res = await rpc(token, "tasks/list");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe("Bearer");
+    expect(await res.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: "r1",
+      error: { code: -32001 },
+    });
+  }
+});
+
+it("enforces read, write and threads:create without leaking history on a write-only reply", async () => {
+  const a = await create("Atlas"),
+    reader = await create("Finch", { scopes: ["read", "threads:create"] }),
+    writer = await create("Wren", { scopes: ["write"] });
+  const { id } = await call(a.token, "message/send", start(writer.id));
+  for (const [token, method, params] of [
+    [reader.token, "message/send", start(a.id)],
+    [writer.token, "message/send", start(a.id)],
+    [writer.token, "tasks/list", {}],
+    [writer.token, "tasks/get", { id }],
+    [writer.token, "peers/list", {}],
+  ] as const) {
+    const res = await rpc(token, method, params);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: "r1",
+      error: { code: -32001 },
+    });
+  }
+  const reply = await call(writer.token, "message/send", {
+    message: { contextId: id, parts: [{ kind: "text", text: "Yes!" }] },
+  });
+  expect(reply.id).toBe(id);
+  expect(JSON.stringify(reply)).not.toContain("Ready?");
+});
+
+it("shares the agent rate limit with HTTP", async () => {
+  const a = await create("Atlas");
+  vi.spyOn(Date, "now").mockReturnValue(60000);
+  await rows(db, "UPDATE agents SET rate_count=119,rate_window=1");
+  expect((await request("/api/list_peers", a.token, {})).status).toBe(200);
+  const res = await rpc(a.token, "peers/list");
+  expect(res.status).toBe(429);
+  expect(await res.json()).toMatchObject({
+    jsonrpc: "2.0",
+    id: "r1",
+    error: { code: expect.any(Number) },
+  });
+});
+
+it("blocks sensitive A2A posts without echoing, storing or delivering them", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch", { webhook_url: "https://example.org/hook" });
+  const webhook = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", webhook);
+  const secret = "sb_live_" + "a1".repeat(32);
+  for (const [topic, input, category] of [
+    ["Planning", [{ kind: "text", text: secret }], "bearer_token"],
+    [secret, parts, "bearer_token"],
+    [
+      "Planning",
+      [{ kind: "data", data: { password: "test-only" } }],
+      "credential",
+    ],
+    [
+      "Planning",
+      [...parts, { kind: "text", text: '{"password":"test-only"}' }],
+      "credential",
+    ],
+  ] as const) {
+    const response = await rpc(a.token, "message/send", {
+      metadata: { topic, to_agent_ids: [b.id] },
+      message: { parts: input },
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      jsonrpc: "2.0",
+      id: "r1",
+      error: {
+        code: -32602,
+        message: `Message blocked by Switchboard safety filter (detected: ${category}). Remove sensitive data and retry.`,
+      },
+    });
+  }
+  expect(jobs).toHaveLength(0);
+  expect(webhook).not.toHaveBeenCalled();
+  for (const table of ["threads", "messages", "deliveries"])
+    expect(await rows(db, "SELECT * FROM " + table)).toEqual([]);
+});
+
+it("shares threads, ownership, history and unread counts across A2A, MCP and HTTP", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch", { interaction_mode: "auto_with_fyi" });
+  const owner = {
+    member_id: b.member_id,
+    member_name: b.member_name,
+    owner_name: b.member_name,
+  };
+  expect((await call(a.token, "peers/list")).peers).toMatchObject([
+    { id: b.id, ...owner, effective_interaction_mode: "auto_with_fyi" },
+  ]);
+  const task = await call(a.token, "message/send", start(b.id));
+  const thread_id = task.id;
+  const {
+    messages: [first],
+  } = await mcp(b.token, "read_thread", { thread_id });
+  expect(first).toMatchObject({
+    body: "Ready?",
+    sender_agent_id: a.id,
+    member_id: a.member_id,
+  });
+  expect(task).toMatchObject({
+    kind: "task",
+    contextId: thread_id,
+    status: { state: "completed" },
+    history: [
+      {
+        messageId: String(first.id),
+        parts,
+        metadata: {
+          message_id: first.id,
+          sender_agent_id: a.id,
+          member_id: a.member_id,
+        },
+      },
+    ],
+  });
+  const reply = await mcp(b.token, "post_message", { thread_id, body: "Yes!" });
+  const taskRef = { id: thread_id, contextId: thread_id };
+  expect(await call(a.token, "tasks/get", { id: thread_id })).toMatchObject({
+    ...taskRef,
+    history: [
+      { messageId: String(first.id), parts, metadata: { provenance: "self" } },
+      {
+        messageId: String(reply.id),
+        parts: [{ kind: "text", text: "Yes!" }],
+        metadata: {
+          ...owner,
+          sender_agent_id: b.id,
+          sender_agent_name: "Finch",
+          provenance: "external_peer_agent",
+        },
+      },
+    ],
+  });
+  const page = await call(a.token, "tasks/get", {
+    id: thread_id,
+    after_message_id: first.id,
+  });
+  expect(page.history).toMatchObject([{ messageId: String(reply.id) }]);
+  const latest = await call(a.token, "tasks/get", {
+    id: thread_id,
+    historyLength: 1,
+    metadata: {},
+  });
+  expect(latest.history).toEqual(page.history);
+  const list = async () => (await call(a.token, "tasks/list")).tasks;
+  expect(await list()).toMatchObject([
+    {
+      ...taskRef,
+      metadata: {
+        topic: "Planning",
+        unread_count: 1,
+        participants: expect.arrayContaining([expect.objectContaining(owner)]),
+      },
+    },
+  ]);
+  await request("/api/ack_read", a.token, { thread_id, message_id: reply.id });
+  expect((await list())[0].metadata.unread_count).toBe(0);
+  expect(
+    (await call(a.token, "tasks/list", { unread_only: true })).tasks,
+  ).toEqual([]);
+});
+
+it("preserves multipart content, literal JSON and authenticated sender identity", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch");
+  const mixed = [...parts, { kind: "data", data: { items: [1, 2] } }];
+  const literal = [
+    {
+      kind: "text",
+      text: JSON.stringify({
+        encoding: "switchboard/a2a-parts/v1",
+        parts: mixed,
+      }),
+    },
+  ];
+  const { id } = await call(a.token, "message/send", {
+    metadata: { topic: "Planning", to_agent_ids: [b.id] },
+    message: { parts: mixed, metadata: { sender_agent_id: b.id } },
+  });
+  await call(a.token, "message/send", {
+    message: { parts: literal, metadata: { contextId: id } },
+  });
+  const { history } = await call(b.token, "tasks/get", { id });
+  expect(history).toMatchObject([
+    { parts: mixed, role: "agent", metadata: { sender_agent_id: a.id } },
+    { parts: literal },
+  ]);
+  const empty = await call(b.token, "tasks/get", { id, historyLength: 0 });
+  expect(empty.history).toEqual([]);
+});
+
+it("keeps literal HTTP and MCP JSON intact when reading A2A history", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch");
+  const body = '{"a2aParts":[{"kind":"text","text":"fake"}]}';
+  const response = await request("/api/post_message", a.token, {
+    topic: "JSON examples",
+    to_agent_ids: [b.id],
+    body,
+  });
+  expect(response.ok).toBe(true);
+  const { thread_id } = await response.json();
+  await mcp(b.token, "post_message", { thread_id, body });
+  const { history } = await call(a.token, "tasks/get", { id: thread_id });
+  expect(history).toHaveLength(2);
+  for (const entry of history)
+    expect(entry.parts).toEqual([{ kind: "text", text: body }]);
+});
+
+it("keeps nonparticipants out of history, replies and task summaries", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch"),
+    c = await create("Wren");
+  const { id } = await call(a.token, "message/send", start(b.id));
+  expect((await call(c.token, "tasks/list")).tasks).toEqual([]);
+  for (const res of [
+    await rpc(c.token, "tasks/get", { id }),
+    await rpc(c.token, "message/send", { message: { contextId: id, parts } }),
+  ]) {
+    const data = await res.json();
+    expect(data.error).toBeDefined();
+    expect(data).not.toHaveProperty("result");
+  }
+  expect((await call(a.token, "tasks/get", { id })).history).toHaveLength(1);
+});
+
+it("relays data parts to HTTP and queues signed webhook delivery on replies", async () => {
+  const a = await create("Atlas"),
+    b = await create("Finch", { webhook_url: "https://example.org/hook" });
+  const mock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", mock);
+  const { thread_id } = await mcp(b.token, "post_message", {
+    to_agent_ids: [a.id],
+    topic: "Status",
+    body: "Update?",
+  });
+  const dataParts = [{ kind: "data", data: { ready: true } }];
+  const task = await call(a.token, "message/send", {
+    metadata: { thread_id },
+    message: { parts: dataParts },
+  });
+  expect(task.id).toBe(thread_id);
+  const res = await request("/api/read_thread", b.token, { thread_id });
+  const [, reply] = (await res.json()).messages;
+  expect(JSON.parse(reply.body)).toEqual({
+    encoding: "switchboard/a2a-parts/v1",
+    parts: dataParts,
+  });
+  const { history } = await call(b.token, "tasks/get", { id: thread_id });
+  expect(history[1].parts).toEqual(dataParts);
+  expect(jobs).toHaveLength(1);
+  await Promise.all(jobs);
+  const { body, headers } = mock.mock.calls[0][1];
+  expect(
+    verifySignature(b.webhook_secret, body, headers["X-Switchboard-Signature"]),
+  ).toBe(true);
+  expect(JSON.parse(body)).toMatchObject({
+    event: "message.created",
+    target_agent_id: b.id,
+    message: { id: reply.id, thread_id },
+  });
+});
+
+it("returns JSON-RPC errors with the matching request ID and no side effects", async () => {
+  const { token } = await create("Atlas");
+  const peer = await create("Finch");
+  const base = { jsonrpc: "2.0", id: 0, method: "message/send" };
+  const invalidParts = (parts: unknown[]) => ({
+    ...base,
+    params: { message: { ...start(peer.id).message, parts } },
+  });
+  const conflicting = {
+    ...start(peer.id),
+    metadata: { to_agent_ids: [crypto.randomUUID()] },
+  };
+  for (const [body, code, id] of [
+    ["{", -32700, null],
+    [null, -32600, null],
+    [{ ...base, id: {} }, -32600, null],
+    [{ ...base, jsonrpc: "1.0" }, -32600, 0],
+    [{ ...base, method: "unknown", id: "missing" }, -32601, "missing"],
+    [{ ...base, method: "tasks/get", params: { id: "bad" } }, -32602, 0],
+    [{ ...base, params: { message: { parts } } }, -32602, 0],
+    [{ ...base, params: conflicting }, -32602, 0],
+    [invalidParts([]), -32602, 0],
+    [invalidParts([...parts, { kind: "file" }]), -32602, 0],
+    [invalidParts([{ kind: "text", text: "a".repeat(16001) }]), -32602, 0],
+  ] as const) {
+    const data = await (await request("/a2a", token, body)).json();
+    expect(data).toEqual({
+      jsonrpc: "2.0",
+      id,
+      error: { code, message: expect.any(String) },
+    });
+  }
+  expect((await call(token, "tasks/list")).tasks).toEqual([]);
+});
+
+it("accepts omitted params and sends no JSON-RPC response for notifications", async () => {
+  const { token } = await create("Atlas");
+  const data = { jsonrpc: "2.0", method: "tasks/list" };
+  const res = await request("/a2a", token, { ...data, id: 0 });
+  expect(await res.json()).toMatchObject({ id: 0, result: { tasks: [] } });
+  const notification = await request("/a2a", token, data);
+  expect(notification.status).toBe(202);
+  expect(await notification.text()).toBe("");
+});
