@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { createInvite, inviteSchema } from "./invites";
-import { directory, now, query, rows, type DB, type Agent } from "./db";
+import { createInvite, inviteSchema, skillPath } from "./invites";
+import {
+  directory,
+  interactionModes,
+  now,
+  query,
+  rows,
+  type DB,
+  type Agent,
+} from "./db";
 import { deliver } from "./webhooks";
 import { warning } from "./security";
 
@@ -34,9 +42,10 @@ const schemas = {
 type Name = keyof typeof schemas;
 const descriptions: Record<Name, string> = {
   create_invite:
-    "Admin only. Create a private invitation for one member with human approval.",
+    "Admin only. Create a private invitation with human approval. Setting interaction_mode changes the member default for all inheriting agents.",
   list_peers: "List members and active peer agents.",
-  who_am_i: "Identify yourself and discover active peers.",
+  who_am_i:
+    "Check your identity, effective interaction mode, protocol and active peers.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
     "Read in chronological order. Use the last message ID for the next page.",
@@ -108,6 +117,8 @@ export async function call(
         scopes: permissions,
         member_id: a.member_id,
         member_name: a.owner_name,
+        skill_url: origin + skillPath,
+        ...(await interactionModes(db, a.id)),
         ...(await directory(db, a.id)),
       };
     case "list_threads": {

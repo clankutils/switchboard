@@ -3,6 +3,12 @@ import { z } from "zod";
 export const standard = ["read", "write", "threads:create"] as const;
 export const scopes = z.array(z.enum([...standard, "admin"])).max(4);
 export const label = z.string().trim().min(1).max(100);
+export const interactionMode = z.enum([
+  "confirm_before_reply",
+  "auto_with_fyi",
+  "silent_until_resolved",
+]);
+export type InteractionMode = z.infer<typeof interactionMode>;
 export const webhookUrl = z
   .url({ protocol: /^https$/ })
   .max(2048)

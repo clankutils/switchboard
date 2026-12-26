@@ -3,17 +3,17 @@ import { readFileSync } from "node:fs";
 import type { DB, Statement, Value } from "./db";
 export function sqlite(file = ":memory:"): DB {
   const db = new DatabaseSync(file);
+  const hasAgentColumn = (name: string) =>
+    db
+      .prepare("SELECT 1 FROM pragma_table_info('agents') WHERE name=?")
+      .get(name);
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
-    if (
-      !db
-        .prepare(
-          "SELECT 1 FROM pragma_table_info('agents') WHERE name='member_id'",
-        )
-        .get()
-    )
+    if (!hasAgentColumn("member_id"))
       db.exec(readFileSync("migrations/0002_members_and_invites.sql", "utf8"));
+    if (!hasAgentColumn("interaction_mode"))
+      db.exec(readFileSync("migrations/0003_interaction_modes.sql", "utf8"));
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
