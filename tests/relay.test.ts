@@ -313,8 +313,9 @@ it("dispatches asynchronously with a timeout and two retries, logging success", 
     attempts: 3,
     status_code: 204,
   });
-  for (const [url, { headers, body, signal }] of mock.mock.calls) {
+  for (const [url, { headers, body, signal, redirect }] of mock.mock.calls) {
     expect(url).toBe(webhook_url);
+    expect(redirect).toBe("manual");
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(headers["X-Switchboard-Delivery"]).toBe(log.id);
     expect(
@@ -356,6 +357,30 @@ it("logs final errors", async () => {
     status: "failed",
     attempts: 3,
     last_error: "HTTP 502",
+  });
+});
+it("does not follow webhook redirects and marks 3xx deliveries failed", async () => {
+  const a = await create("A", { webhook_url });
+  const redirected = "https://elsewhere.example/stolen";
+  const mock = vi.fn(async (url, init) => {
+    expect(url).toBe(webhook_url);
+    expect(init.redirect).toBe("manual");
+    return new Response(null, {
+      status: 302,
+      headers: { Location: redirected },
+    });
+  });
+  vi.stubGlobal("fetch", mock);
+  await api("agents/" + a.id + "/test-webhook", "POST");
+  await Promise.all(jobs);
+  expect(mock).toHaveBeenCalledTimes(3);
+  for (const [url] of mock.mock.calls) expect(url).toBe(webhook_url);
+  expect(mock.mock.calls.map(([url]) => url)).not.toContain(redirected);
+  expect((await api("deliveries"))[0]).toMatchObject({
+    status: "failed",
+    attempts: 3,
+    status_code: 302,
+    last_error: "HTTP 302",
   });
 });
 it("keeps UI and documentation free of em dashes", async () => {
