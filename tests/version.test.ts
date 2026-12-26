@@ -19,11 +19,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function github(sha: string, status = 200) {
+function pkt(payload: string) {
+  return (payload.length + 4).toString(16).padStart(4, "0") + payload;
+}
+
+function advertisement(
+  refs: Array<{ sha: string; name: string }>,
+  capabilities = "multi_ack side-band-64k",
+) {
+  let body = pkt("# service=git-upload-pack\n") + "0000";
+  refs.forEach((ref, index) => {
+    const suffix = index === 0 ? "\0" + capabilities + "\n" : "\n";
+    body += pkt(ref.sha + " " + ref.name + suffix);
+  });
+  return body + "0000";
+}
+
+function github(
+  sha: string,
+  status = 200,
+  refs: Array<{ sha: string; name: string }> = [
+    { sha, name: "HEAD" },
+    { sha, name: "refs/heads/main" },
+  ],
+) {
   return vi.fn(async () =>
-    new Response(JSON.stringify({ sha }), {
+    new Response(advertisement(refs), {
       status,
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/x-git-upload-pack-advertisement",
+      },
     }),
   );
 }
@@ -90,8 +115,11 @@ it("reports when the running commit matches main", async () => {
   const result = await versionPayload("1", local, fetchImpl);
   expect(fetchImpl).toHaveBeenCalledOnce();
   expect(fetchImpl).toHaveBeenCalledWith(
-    "https://api.github.com/repos/tdonadei/switchboard/commits/main",
-    expect.objectContaining({ redirect: "manual" }),
+    "https://github.com/tdonadei/switchboard.git/info/refs?service=git-upload-pack",
+    expect.objectContaining({
+      redirect: "manual",
+      headers: { "User-Agent": "switchboard-update-check" },
+    }),
   );
   expect(result).toMatchObject({
     ...local,
@@ -119,6 +147,57 @@ it("reports when main has a newer commit", async () => {
       "..." +
       latest,
   });
+});
+
+it("reads refs/heads/main from the first ref with capabilities", async () => {
+  const result = await versionPayload(
+    "1",
+    local,
+    github(latest, 200, [{ sha: latest, name: "refs/heads/main" }]),
+  );
+  expect(result.latest_commit).toBe(latest);
+  expect(result.update_available).toBe(true);
+});
+
+it("reads a plain refs/heads/main pkt-line after other refs", async () => {
+  const result = await versionPayload(
+    "1",
+    local,
+    github(latest, 200, [
+      { sha: local.commit, name: "HEAD" },
+      { sha: latest, name: "refs/heads/main" },
+    ]),
+  );
+  expect(result.latest_commit).toBe(latest);
+});
+
+it("ignores refs that only share the main prefix", async () => {
+  const decoy = "dddddddddddddddddddddddddddddddddddddddd";
+  const matched = await versionPayload(
+    "1",
+    local,
+    github(latest, 200, [
+      { sha: decoy, name: "refs/heads/main-2" },
+      { sha: decoy, name: "refs/heads/main-backup" },
+      { sha: latest, name: "refs/heads/main" },
+      { sha: decoy, name: "refs/tags/main" },
+    ]),
+  );
+  expect(matched.latest_commit).toBe(latest);
+
+  const missing = await versionPayload(
+    "1",
+    local,
+    github(latest, 200, [
+      { sha: decoy, name: "refs/heads/main-2" },
+      { sha: decoy, name: "refs/tags/v1" },
+    ]),
+  );
+  expect(missing).toMatchObject({
+    update_available: null,
+    check_error: "GitHub response missing commit",
+  });
+  expect(missing).not.toHaveProperty("latest_commit");
 });
 
 it("treats a matching short commit as up to date", async () => {
@@ -161,6 +240,17 @@ it("returns check_error when the GitHub update check fails", async () => {
     check_error: "GitHub returned 403",
   });
   expect(limited).not.toHaveProperty("latest_commit");
+
+  const malformed = await versionPayload(
+    "1",
+    local,
+    vi.fn(async () => new Response("not a git advertisement", { status: 200 })),
+  );
+  expect(malformed).toMatchObject({
+    update_available: null,
+    check_error: "GitHub response missing commit",
+  });
+  expect(malformed).not.toHaveProperty("latest_commit");
 
   const network = await versionPayload("1", local, async () => {
     throw new Error("offline");
