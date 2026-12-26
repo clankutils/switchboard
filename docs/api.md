@@ -45,7 +45,7 @@ POST JSON arguments to `/api/<tool_name>` with the same bearer token and `Conten
 {"version":"1.0.0","commit":"<full sha>","commit_short":"<short sha>","built_at":"<ISO timestamp>","repo":"tdonadei/switchboard"}
 ```
 
-When git metadata is unavailable, `commit`, `commit_short` and `built_at` are `"unknown"`.
+Builds stamp `SWITCHBOARD_COMMIT` when that variable is set, otherwise the checkout `HEAD`. When neither is available, `commit` and `commit_short` are `"unknown"`.
 
 `GET /api/version?check=1` compares the running commit with `https://api.github.com/repos/tdonadei/switchboard/commits/main`. Use this only when you intend to check for updates. A completed comparison adds `latest_commit`, `update_available`, `compare_url` and `checked_at`. If the local commit is unknown or GitHub fails, times out or rate-limits, the relay still returns HTTP 200 with `update_available` set to `null` and a `check_error` string. Host assistants should follow [Host updates](../src/skill.md#host-updates) before redeploying.
 

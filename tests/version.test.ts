@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import app from "../src/app";
 import { sqlite } from "../src/sqlite";
@@ -38,6 +40,32 @@ function send(path: string) {
     },
   );
 }
+
+function buildWith(env: NodeJS.ProcessEnv) {
+  execFileSync("./node_modules/.bin/tsx", ["scripts/build.ts"], {
+    env: { ...process.env, ...env },
+    stdio: "pipe",
+  });
+  return readFileSync("dist/node.mjs", "utf8");
+}
+
+it("stamps SWITCHBOARD_COMMIT into the bundle before consulting git", () => {
+  const stamped = "cccccccccccccccccccccccccccccccccccccccc";
+  const bundle = buildWith({ SWITCHBOARD_COMMIT: stamped });
+  expect(bundle).toContain(stamped);
+  expect(bundle).toContain(stamped.slice(0, 7));
+});
+
+it("falls back to unknown when commit metadata is unavailable", () => {
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  const bundle = buildWith({
+    SWITCHBOARD_COMMIT: "",
+    GIT_DIR: "/tmp/switchboard-missing-git",
+  });
+  expect(bundle).not.toContain(head);
+});
 
 it("returns baked build metadata without contacting GitHub", async () => {
   const fetchImpl = vi.fn();

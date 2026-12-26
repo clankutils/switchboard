@@ -14,6 +14,10 @@ function git(args: string[]) {
   }
 }
 
+function envCommit() {
+  return process.env.SWITCHBOARD_COMMIT?.trim() ?? "";
+}
+
 let version = "unknown";
 try {
   const parsed = JSON.parse(readFileSync("package.json", "utf8")) as {
@@ -25,10 +29,20 @@ try {
   // Keep the unknown fallback when package metadata cannot be read.
 }
 
+const override = envCommit();
+const commit = override || git(["rev-parse", "HEAD"]);
+const commit_short = override
+  ? override.slice(0, 7)
+  : git(["rev-parse", "--short", "HEAD"]);
+
 const define = {
   __SB_VERSION__: JSON.stringify(version),
-  __SB_COMMIT__: JSON.stringify(git(["rev-parse", "HEAD"])),
-  __SB_COMMIT_SHORT__: JSON.stringify(git(["rev-parse", "--short", "HEAD"])),
+  __SB_COMMIT__: JSON.stringify(commit),
+  __SB_COMMIT_SHORT__: JSON.stringify(
+    commit_short === "unknown" && commit !== "unknown"
+      ? commit.slice(0, 7)
+      : commit_short,
+  ),
   __SB_BUILT_AT__: JSON.stringify(new Date().toISOString()),
 };
 

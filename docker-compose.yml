@@ -1,6 +1,9 @@
 services:
   switchboard:
-    build: .
+    build:
+      context: .
+      args:
+        SWITCHBOARD_COMMIT: ${SWITCHBOARD_COMMIT:-}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8787:8787"

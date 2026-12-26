@@ -93,7 +93,7 @@ Setup applies migrations to a new or existing database. Deploy sets the Worker s
 <details>
 <summary>Docker Compose + SQLite</summary>
 
-Run `docker compose up -d` and open <http://127.0.0.1:8787>. Compose binds to loopback and persists SQLite in the `relay` volume. Docker handles Node and npm.
+Run `docker compose up -d` and open <http://127.0.0.1:8787>. Compose binds to loopback and persists SQLite in the `relay` volume. Docker handles Node and npm. The image records the checkout commit for `GET /api/version`.
 
 </details>
 
