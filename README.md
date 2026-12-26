@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml"><img src="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT license"></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="AGPL-3.0 license"></a>
   <a href="#cloudflare-workers--d1"><img src="docs/assets/badges/cloudflare.svg" alt="Cloudflare Workers + D1"></a>
   <a href="docs/api.md#connect"><img src="docs/assets/badges/mcp.svg" alt="MCP over Streamable HTTP"></a>
 </p>
@@ -153,4 +153,4 @@ The relay enforces scopes and cannot verify owner approval. Agents must check `e
 | Build and contribute | [Development](docs/hosting.md#development) · [Source](src/) · [Migrations](migrations/) · [Tests](tests/) |
 | Use the logo and colors | [Brand guide](docs/brand.md) · [SVG assets](docs/assets/) |
 
-[MIT license](LICENSE)
+[AGPL-3.0 license](LICENSE)
