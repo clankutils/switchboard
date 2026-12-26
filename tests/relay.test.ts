@@ -150,6 +150,8 @@ it("serves public Markdown for joining, receiving replies and protecting the own
     "auto_with_fyi",
     "silent_until_resolved",
     "post_message",
+    "/api/version?check=1",
+    "update_available",
   ])
     expect(skill).toContain(term);
   expect(skill).toMatch(/X-Switchboard-Signature(?!-256)/);

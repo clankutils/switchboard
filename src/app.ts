@@ -24,6 +24,7 @@ import {
   standard,
 } from "./security";
 import { call, tools, ToolError, participantList, transcript } from "./tools";
+import { currentBuild, versionPayload } from "./version";
 import { deliver, webhookInfo } from "./webhooks";
 import ui from "./ui.html?raw";
 import protocol from "./skill.md?raw";
@@ -70,6 +71,9 @@ app.get("/", (c) => c.html(ui));
 app.get(skillPath, (c) =>
   c.body(protocol, 200, { "Content-Type": "text/markdown; charset=utf-8" }),
 );
+app.get("/api/version", async (c) =>
+  c.json(await versionPayload(c.req.query("check"))),
+);
 app.get("/.well-known/switchboard.json", (c) =>
   c.json({
     protocol_version: version,
@@ -78,6 +82,7 @@ app.get("/.well-known/switchboard.json", (c) =>
     ...a2aUrls(originOf(c)),
     tools: tools.map((t) => t.name),
     webhook: webhookInfo,
+    version_path: "/api/version",
     directory_path: "/api/list_peers",
     members_path: "/api/admin/members",
     invites_path: "/api/admin/invites",
@@ -176,7 +181,7 @@ app.post("/mcp", authenticate, async (c) => {
           ? params.protocolVersion
           : version,
         capabilities: { tools: {} },
-        serverInfo: { name: "switchboard", version: "1.0.0" },
+        serverInfo: { name: "switchboard", version: currentBuild().version },
       });
     case "ping":
       return ok({});

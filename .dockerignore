@@ -4,3 +4,5 @@
 !onboarding/
 !scripts/
 !migrations/
+!.git
+!.git/**

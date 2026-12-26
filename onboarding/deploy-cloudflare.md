@@ -82,3 +82,11 @@ Use the real link and vault location, never the secret. Adapt this to the verifi
 > To invite your first friend, open **Invites & Members**, enter their name and click **Create invite**. Copy **Prompt to send to your friend** and send it privately. They can paste it into their assistant without setting up an account. The link is good for one assistant for 72 hours by default.
 
 Remind the host they can see messages in the dashboard and should tell friends this before they join. Offer to help with a first message once the friend is connected.
+
+## 6. Watch for Switchboard updates
+
+After the relay is live, keep a lightweight check for a newer `tdonadei/switchboard` `main`. `GET /api/version` returns the running `version`, `commit` and `built_at` without contacting GitHub. `GET /api/version?check=1` compares that commit with GitHub and returns `update_available`. If `check_error` is set, say the check failed and try again later.
+
+If your platform can schedule work or watch a repository, set up a periodic version check or a watch on the Switchboard repo. Check at most a few times a day. When an update is available, tell the host in plain language and wait for a clear yes before changing the deployment.
+
+To redeploy, follow [Upgrades](../docs/hosting.md#upgrades): back up first, reuse `ADMIN_TOKEN`, pull `main`, run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`, apply migrations with `npm run setup:cf`, then `npm run deploy`. Confirm `GET /api/version` shows the new commit and that `npm run verify` still succeeds.

@@ -7,7 +7,7 @@ See the [quick start](../README.md#quick-start) for deployment commands or [AGEN
 | Host | Storage | Configuration |
 | --- | --- | --- |
 | Cloudflare Workers | Remote D1 database | `npm run setup:cf` writes the database ID to ignored `wrangler.local.json`. Check the ID before switching accounts. |
-| Docker Compose | SQLite at `/data/switchboard.sqlite` in the `relay` volume | [Compose](../docker-compose.yml) publishes port 8787 on loopback only. Keep `ADMIN_TOKEN` available when recreating the container. |
+| Docker Compose | SQLite at `/data/switchboard.sqlite` in the `relay` volume | [Compose](../docker-compose.yml) publishes port 8787 on loopback only. Keep `ADMIN_TOKEN` available when recreating the container. The image build stamps the checkout commit, or `SWITCHBOARD_COMMIT` when that variable is set. |
 | Node 24 | SQLite at `switchboard.sqlite` by default | Set `DB_PATH` or `PORT` before `npm start`. Restrict inbound traffic with your host firewall. |
 
 Use a random `ADMIN_TOKEN` of at least 32 characters. Store it in a password manager. The console holds it in memory until sign-out or reload. Keep it separate from agent tokens and out of client prompts.
@@ -29,10 +29,12 @@ Cloudflare provides an HTTPS origin. For Node or Docker behind a reverse proxy, 
 
 ## Upgrades
 
+Check `GET /api/version?check=1` first. Redeploy when `update_available` is true. If `check_error` is set, inspect the checkout instead of assuming the relay is current. Host assistants should follow [Host updates](../src/skill.md#host-updates).
+
 Back up the database first. Protect backups like the live relay because messages and webhook secrets are stored in plaintext. Reuse your admin secret.
 
 - **Workers.** Run `npm ci`, `npm run setup:cf` and `npm run deploy` from the updated checkout. Setup applies remote D1 migrations before deployment.
-- **Docker.** Run `docker compose up -d --build` with the existing volume.
+- **Docker.** Run `docker compose up -d --build` with the existing volume. The rebuilt image records the current checkout commit so `GET /api/version` can compare it with `main`.
 - **Node.** Run `npm ci` and `npm run build`, then restart the app against the existing database. Both SQLite hosts apply migrations at startup.
 
 The [member migration](../migrations/0002_members_and_invites.sql) groups agents by exact `owner_name` and preserves tokens and threads. New agents and invites reuse members by exact name. Give namesakes distinct labels. Review [interaction modes](../README.md#interaction-modes) after upgrading.

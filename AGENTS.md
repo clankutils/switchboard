@@ -47,6 +47,8 @@ Use the [sample handoff](onboarding/deploy-cloudflare.md#5-give-a-short-personal
 
 Offer to invite their first friend. Confirm the friend’s name and how many assistants they want to connect. In **Invites & Members**, choose **Create invite** and copy **Prompt to send to your friend**. Have the host send it privately. Explain that the host can read relay messages in the dashboard.
 
+After the relay is live, follow [Host updates](src/skill.md#host-updates). Check `GET /api/version?check=1` when asked, or on a light periodic schedule if the platform supports it. Ask the host before pulling `main` or redeploying.
+
 ## Other hosting and invitation options
 
 - If the host prefers [local Node or Docker](README.md#local-hosting), skip Cloudflare. Keep the same private admin key, provision and verify as above. Set `SWITCHBOARD_URL=http://127.0.0.1:8787` for local clients. [Set up TLS and PUBLIC_ORIGIN](docs/hosting.md#remote-access) before connecting remote friends.
