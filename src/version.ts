@@ -1,6 +1,6 @@
 export const repo = "tdonadei/switchboard";
 const githubMain =
-  "https://api.github.com/repos/" + repo + "/commits/main";
+  "https://github.com/" + repo + ".git/info/refs?service=git-upload-pack";
 const compareBase = "https://github.com/" + repo + "/compare/";
 
 declare const __SB_VERSION__: string | undefined;
@@ -61,6 +61,28 @@ function knownCommit(value: string) {
   return /^[0-9a-f]{7,40}$/i.test(value);
 }
 
+function mainCommit(advertisement: string) {
+  let offset = 0;
+  while (offset + 4 <= advertisement.length) {
+    const length = Number.parseInt(advertisement.slice(offset, offset + 4), 16);
+    if (!Number.isInteger(length) || length < 0) break;
+    if (length === 0) {
+      offset += 4;
+      continue;
+    }
+    if (length < 4 || offset + length > advertisement.length) break;
+    const payload = advertisement.slice(offset + 4, offset + length);
+    offset += length;
+    const ref = payload.split("\0", 1)[0].replace(/\n$/, "");
+    const match = /^([0-9a-f]{40}) refs\/heads\/main$/.exec(ref);
+    if (match) return match[1];
+  }
+  const fallback = /([0-9a-f]{40}) refs\/heads\/main(?:\0|\n|$)/.exec(
+    advertisement,
+  );
+  return fallback?.[1] ?? "";
+}
+
 function sameCommit(local: string, latest: string) {
   const a = local.toLowerCase(),
     b = latest.toLowerCase();
@@ -78,7 +100,6 @@ export async function versionPayload(
   try {
     const response = await fetchImpl(githubMain, {
       headers: {
-        Accept: "application/vnd.github+json",
         "User-Agent": "switchboard-update-check",
       },
       redirect: "manual",
@@ -90,8 +111,7 @@ export async function versionPayload(
         update_available: null,
         check_error: "GitHub returned " + response.status,
       };
-    const body = (await response.json()) as { sha?: unknown };
-    const latest_commit = typeof body.sha === "string" ? body.sha : "";
+    const latest_commit = mainCommit(await response.text());
     if (!knownCommit(latest_commit))
       return {
         ...checked,
