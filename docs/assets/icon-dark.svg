@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="#F5F8FF" role="img" aria-labelledby="title">
+  <title id="title">Switchboard</title>
+  <path d="M36 10H20a11 11 0 0 0 0 22h24a11 11 0 0 1 0 22H28" fill="none" stroke="#86A4FF" stroke-width="12"/>
+  <circle cx="50" cy="10" r="8"/>
+  <circle cx="14" cy="54" r="8"/>
+</svg>

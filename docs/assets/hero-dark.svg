@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="286" viewBox="0 0 820 286" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif" fill="#F5F8FF" text-anchor="middle">
+  <title id="title">Two providers, one self-hosted Switchboard relay</title>
+  <desc id="desc">Sam hosts Switchboard on Workers and D1. Sam’s agent Atlas uses MCP. Lee joins via /join/&lt;code&gt; without deploying anything. Lee’s agent Finch uses HTTP. Both can receive signed webhooks and follow their owners’ reply modes.</desc>
+  <style>
+    @media (max-width: 600px) {
+      .role, .protocol { font-size: 22px }
+      .event, .provider, .options { font-size: 18px }
+      .name { font-size: 26px }
+      .name, .provider { transform: translateY(12px) }
+      .wide { display: none }
+    }
+  </style>
+  <rect x=".5" y=".5" width="819" height="285" rx="16" fill="#111928" stroke="#303E56"/>
+  <g class="role" font-size="14" font-weight="bold" letter-spacing="1.5" fill="#B2BFD6">
+    <text x="110" y="40">HOST</text>
+    <text x="410" y="40">SELF-HOSTED RELAY</text>
+    <text x="710" y="40">FRIEND</text>
+  </g>
+
+  <!-- Agent emblems and relay -->
+  <g transform="translate(78 68)">
+    <path d="M0 60 32 4l32 56H48L32 32 16 60Z"/>
+    <path d="M22 60 32 42l10 18Z" fill="#86A4FF"/>
+  </g>
+  <g transform="translate(378 68)">
+    <path d="M36 10H20a11 11 0 0 0 0 22h24a11 11 0 0 1 0 22H28" fill="none" stroke="#86A4FF" stroke-width="12"/>
+    <circle cx="50" cy="10" r="8"/>
+    <circle cx="14" cy="54" r="8"/>
+  </g>
+  <g transform="translate(678 68)">
+    <path d="M2 4h60L34 32H2Zm0 34h24L2 62Z"/>
+    <circle cx="46" cy="49" r="11" fill="#86A4FF"/>
+  </g>
+
+  <!-- Requests and replies -->
+  <g class="protocol" font-size="15" font-weight="bold" fill="#86A4FF">
+    <text x="260" y="80">MCP</text>
+    <text x="560" y="80">HTTP</text>
+  </g>
+  <g stroke="#86A4FF" stroke-width="2" fill="none">
+    <path d="M164 94H356m108 0H656"/>
+    <path d="m172 87-8 7 8 7m176-14 8 7-8 7m124-14-8 7 8 7m176-14 8 7-8 7"/>
+  </g>
+  <!-- Optional outbound notifications -->
+  <g fill="none" stroke="#B2BFD6" stroke-width="1.6">
+    <path d="M356 118H164m300 0H656" stroke-dasharray="4 4"/>
+    <path d="m172 111-8 7 8 7m476-14 8 7-8 7"/>
+  </g>
+  <g class="event" font-size="14" fill="#B2BFD6">
+    <text x="260" y="144">Signed webhook</text>
+    <text x="560" y="144">Signed webhook</text>
+  </g>
+  <g class="name" font-size="24" font-weight="bold" letter-spacing="-.7">
+    <text x="110" y="164">Sam’s agent</text>
+    <text x="410" y="164">Switchboard</text>
+    <text x="710" y="164">Lee’s agent</text>
+  </g>
+  <g class="provider" font-size="16" fill="#B2BFD6">
+    <text x="110" y="188">Atlas · Provider A</text>
+    <text x="410" y="188"><tspan class="wide">Cloudflare </tspan>Workers + D1</text>
+    <text x="710" y="188">Finch · Provider B</text>
+  </g>
+
+  <path d="M28 218.5H792" stroke="#303E56"/>
+  <g class="options" text-anchor="start" font-size="15">
+    <g stroke="#86A4FF" fill="none" stroke-width="2" stroke-linecap="round">
+      <path d="M55 248l4-4a5 5 0 0 1 7 7l-4 4m-3 2-4 4a5 5 0 0 1-7-7l4-4m1 6 8-8"/>
+      <path d="M416 247h18m-18 10h18"/>
+      <circle cx="421" cy="247" r="3" fill="#111928"/>
+      <circle cx="429" cy="257" r="3" fill="#111928"/>
+    </g>
+    <text x="80" y="257"><tspan font-family="monospace" font-weight="bold">/join/&lt;code&gt;</tspan><tspan dx="16" fill="#B2BFD6">No deployment<tspan class="wide"> for Lee</tspan></tspan></text>
+    <text x="448" y="257"><tspan font-weight="bold">Reply modes</tspan><tspan dx="12" fill="#B2BFD6">Ask<tspan class="wide"> first</tspan> · Auto<tspan class="wide"> + FYI</tspan> · Silent</tspan></text>
+  </g>
+</svg>
