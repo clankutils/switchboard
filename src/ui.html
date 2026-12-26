@@ -50,7 +50,8 @@
       padding: 9px 13px;
       max-width: 100%;
     }
-    input:not([type="checkbox"]) {
+    input:not([type="checkbox"]),
+    select {
       width: 100%;
     }
     input {
@@ -400,18 +401,46 @@
         form.append(label);
         return input;
       }
-      function inviteForm() {
+      const modes = {
+        confirm_before_reply: "Confirm before reply",
+        auto_with_fyi: "Auto with FYI",
+        silent_until_resolved: "Silent until resolved",
+      };
+      function modeField(form, title, value, inherit) {
+        const label = node("label", title),
+          select = node("select");
+        if (inherit) select.add(new Option(inherit, ""));
+        for (const [key, text] of Object.entries(modes))
+          select.add(new Option(text, key));
+        select.value = value ?? "";
+        label.append(select);
+        form.append(label);
+        return select;
+      }
+      function inviteForm(people) {
         const form = node("form", null, "panel stack");
         form.append(
           node("h2", "Invite a friend"),
           node(
             "p",
-            "Use a unique name for each person. An exact match adds agents to an existing member.",
+            "Use a unique name for each person. An exact match updates the existing member's default for all agents that inherit it.",
           ),
         );
         const name = field(form, "Member name", "text", "", true),
+          mode = modeField(
+            form,
+            "Default interaction mode",
+            "confirm_before_reply",
+          ),
           slots = field(form, "Agent slots", "number", 1, true),
           hours = field(form, "Expires in hours", "number", 72, true);
+        let matched;
+        name.oninput = () => {
+          const person = people.find((p) => p.name === name.value.trim());
+          if (person !== matched)
+            mode.value = person?.interaction_mode ?? "confirm_before_reply";
+          matched = person;
+        };
         slots.min = 1;
         slots.max = 20;
         hours.min = 0.01;
@@ -426,6 +455,7 @@
           e.preventDefault();
           const result = await api("invites", "POST", {
             member_name: name.value,
+            interaction_mode: mode.value,
             max_agents: slots.valueAsNumber,
             expires_in_hours: hours.valueAsNumber,
             scopes: scopes.filter((s, i) => checks[i].firstChild.checked),
@@ -453,6 +483,14 @@
           name = field(form, "Agent name", "text", "", true);
           owner = field(form, "Owner", "text", "", true);
         }
+        const mode = modeField(
+          form,
+          "Interaction mode",
+          a?.agent_interaction_mode,
+          a
+            ? "Inherit (" + modes[a.member_interaction_mode] + ")"
+            : "Inherit member default",
+        );
         const agentScopes = [...scopes, "admin"];
         const checks = agentScopes.map((s) =>
           checkbox(s, a ? a.scopes.includes(s) : s !== "admin"),
@@ -472,6 +510,7 @@
           const result = await api(path, a ? "PATCH" : "POST", {
             name: name?.value,
             owner_name: owner?.value,
+            interaction_mode: mode.value || null,
             scopes: agentScopes.filter((s, i) => checks[i].firstChild.checked),
             webhook_url: url.value || null,
             webhook_secret: secret.value || undefined,
@@ -594,11 +633,27 @@
             const owned = agents
               .filter((a) => a.member_id === person.id)
               .map((a) => a.name + " (" + a.status + ")");
+            const row = box("row"),
+              mode = modeField(
+                row,
+                "Default interaction mode",
+                person.interaction_mode,
+              );
+            row.append(
+              button("Save default", async () => {
+                await api("members/" + person.id, "PATCH", {
+                  interaction_mode: mode.value,
+                });
+                notice("Saved");
+                await render();
+              }),
+            );
             members.append(
               box(
                 "stack",
                 node("strong", person.name),
                 node("small", owned.join(", ") || "No agents yet"),
+                row,
               ),
             );
           }
@@ -617,7 +672,7 @@
                 i.remaining_slots +
                 " of " +
                 i.max_agents +
-                " used",
+                " used · ",
               "Expires ",
               stamp(i.expires_at),
               node("small", i.scopes.join(", ")),
@@ -641,7 +696,7 @@
               );
             history.append(row);
           }
-          content.push(box("grid", inviteForm(), members), history);
+          content.push(box("grid", inviteForm(people), members), history);
         } else if (tab === "Agents") {
           const agents = await api("agents"),
             log = box(

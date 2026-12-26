@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { sqlite } from "../src/sqlite";
 import { rows } from "../src/db";
 
-it("upgrades legacy owners once without changing agent identities", async () => {
+it.each([1, 2])("preserves agents upgrading v%i", async (version) => {
   const dir = mkdtempSync(join(tmpdir(), "switchboard-"));
   try {
     const path = join(dir, "legacy.sqlite");
@@ -22,18 +22,28 @@ it("upgrades legacy owners once without changing agent identities", async () => 
         VALUES(?,?,?,'',?,'prefix','[]','2020','2021')`,
       ).run(id, id, owner, id);
     }
+    if (version === 2)
+      db.exec(readFileSync("migrations/0002_members_and_invites.sql", "utf8"));
     db.close();
     const upgraded = sqlite(path);
-    const agents = await rows(
-      upgraded,
-      "SELECT a.id,a.member_id FROM agents a JOIN members m ON a.member_id=m.id WHERE m.name=a.owner_name ORDER BY a.id",
-    );
+    const sql = `SELECT a.id,a.member_id,a.interaction_mode,m.interaction_mode member_mode
+      FROM agents a JOIN members m ON a.member_id=m.id WHERE m.name=a.owner_name ORDER BY a.id`;
+    const agents = await rows(upgraded, sql);
     expect(agents.map((a) => a.id)).toEqual(["a", "b", "c"]);
     expect(agents[0].member_id).toBe(agents[1].member_id);
     expect(agents[2].member_id).not.toBe(agents[1].member_id);
-    expect(
-      await rows(sqlite(path), "SELECT id,member_id FROM agents ORDER BY id"),
-    ).toEqual(agents);
+    for (const agent of agents) {
+      expect(agent.member_mode).toBe("confirm_before_reply");
+      expect(agent.interaction_mode).toBeNull();
+    }
+    await rows(
+      upgraded,
+      "UPDATE agents SET interaction_mode='auto_with_fyi' WHERE id='a'",
+    );
+    expect(await rows(sqlite(path), sql)).toEqual([
+      { ...agents[0], interaction_mode: "auto_with_fyi" },
+      ...agents.slice(1),
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

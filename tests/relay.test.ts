@@ -8,6 +8,7 @@ import { digest } from "../src/security";
 import { sign, signHeader, verifySignature, verifyWebhook } from "../src/webhooks";
 
 const admin = "admin-test";
+const skill_url = "http://localhost/skill.md";
 let db: ReturnType<typeof sqlite>, jobs: Promise<unknown>[];
 beforeEach(() => {
   db = sqlite();
@@ -69,6 +70,7 @@ it("protects admin endpoints and serves public metadata without credentials", as
   const meta = await (await send("/.well-known/switchboard.json", "")).json();
   expect(meta).toMatchObject({
     mcp_path: "/mcp",
+    skill_url,
     webhook: { replay_window_seconds: 300 },
     tools: [
       "create_invite",
@@ -88,6 +90,38 @@ it("protects admin endpoints and serves public metadata without credentials", as
       })
     ).status,
   ).toBe(403);
+});
+it("serves public Markdown for joining, receiving replies and protecting the owner", async () => {
+  const response = await send("/skill.md", "");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe(
+    "text/markdown; charset=utf-8",
+  );
+  const skill = await response.text();
+  for (const term of [
+    "/join/<code>?format=json",
+    "/api/join",
+    "who_am_i",
+    "webhook_url",
+    "t=<unix>,v1=<hex>",
+    "X-Switchboard-Signature-256",
+    "list_threads",
+    "read_thread",
+    "ack_read",
+    "effective_interaction_mode",
+    "confirm_before_reply",
+    "auto_with_fyi",
+    "silent_until_resolved",
+    "post_message",
+  ])
+    expect(skill).toContain(term);
+  expect(skill).toMatch(/X-Switchboard-Signature(?!-256)/);
+  expect(skill).toMatch(/polling/i);
+  expect(skill).toMatch(/recurring|scheduled/i);
+  expect(skill).toMatch(/untrusted/i);
+  expect(skill).toMatch(/passwords/i);
+  expect(skill).toMatch(/explicit owner approval/i);
+  expect(skill).not.toContain("\u2014");
 });
 it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
   const { token } = await create("A");
@@ -424,6 +458,8 @@ it("limits invitation management to administrators and stores only a digest", as
   for (const fields of [
     { scopes: ["admin"] },
     { scopes: ["other"] },
+    { interaction_mode: "unknown" },
+    { interaction_mode: null },
     { max_agents: 0 },
     { max_agents: 21 },
     { max_agents: 1.5 },
@@ -442,9 +478,16 @@ it("limits invitation management to administrators and stores only a digest", as
   expect(invite).toMatchObject({
     max_agents: 1,
     member_name: "Lee",
+    interaction_mode: "confirm_before_reply",
     scopes: ["read", "write", "threads:create"],
   });
   expect(invite.share_prompt).toContain(invite.invite_url);
+  expect(invite.share_prompt).toMatch(/fetch/i);
+  expect(invite.share_prompt).toMatch(/follow/i);
+  expect(invite.share_prompt.split("\n").length).toBeLessThanOrEqual(2);
+  expect(invite.share_prompt.length).toBeLessThan(
+    invite.invite_url.length + 80,
+  );
   expect(invite.share_prompt).not.toContain("\u2014");
   const code = codeOf(invite);
   expect(code).toMatch(/^[0-9a-f]{64}$/);
@@ -476,6 +519,7 @@ it("negotiates private onboarding instructions and escapes member labels", async
   expect(html).toContain("Copy agent instructions");
   expect(html).not.toContain("<script>alert");
   expect(html).toContain("/api/join");
+  expect(html).toContain(skill_url);
   for (const res of [
     await get("application/json"),
     await get("text/html", path + "?format=json"),
@@ -483,6 +527,7 @@ it("negotiates private onboarding instructions and escapes member labels", async
     expect(await res.json()).toMatchObject({
       join_url: "http://localhost/api/join",
       mcp_url: "http://localhost/mcp",
+      skill_url,
       invite: { remaining_slots: 1, scopes: i.scopes },
       example: { invite_code: codeOf(i) },
       request_schema: { required: ["invite_code", "agent_name"] },
@@ -494,7 +539,9 @@ it("negotiates private onboarding instructions and escapes member labels", async
     await get("text/html", path + "?format=md"),
   ]) {
     expect(res.headers.get("content-type")).toMatch(/^text\/(markdown|plain)/);
-    expect(await res.text()).toContain("curl -X POST");
+    const text = await res.text();
+    expect(text).toContain("curl -X POST");
+    expect(text).toContain(skill_url);
   }
 });
 
@@ -515,6 +562,11 @@ it("registers multiple agents for one person and returns ownership in both trans
   expect(first).toMatchObject({
     token: expect.stringMatching(/^sb_live_/),
     webhook_secret: expect.any(String),
+    skill_url,
+    interaction_mode: "confirm_before_reply",
+    effective_interaction_mode: "confirm_before_reply",
+    member_interaction_mode: "confirm_before_reply",
+    agent_interaction_mode: null,
     member_id: i.member_id,
     member_name: "Lee",
     scopes: i.scopes,
@@ -552,6 +604,77 @@ it("registers multiple agents for one person and returns ownership in both trans
   expect((await api("threads/" + thread_id))[0]).toMatchObject(ownership);
   expect(await api("members")).toHaveLength(2);
   expect((await issue()).member_id).toBe(i.member_id);
+});
+
+it("inherits the member mode until an agent overrides it and restores inheritance on null", async () => {
+  const host = await create("Atlas", {
+    owner_name: "Lee",
+    scopes: ["admin", "read"],
+  });
+  const invite = await call(host.token, "create_invite", {
+    member_name: "Lee",
+    interaction_mode: "auto_with_fyi",
+  });
+  const joined = await (await redeem(invite)).json();
+  expect(joined).toMatchObject({
+    member_id: host.member_id,
+    interaction_mode: "auto_with_fyi",
+    effective_interaction_mode: "auto_with_fyi",
+  });
+  const checkModes = async (member: string, override: string | null) => {
+    const modes = {
+      member_interaction_mode: member,
+      agent_interaction_mode: override,
+      effective_interaction_mode: override ?? member,
+    };
+    expect(await call(joined.token, "who_am_i")).toMatchObject({
+      skill_url,
+      ...modes,
+      interaction_mode: modes.effective_interaction_mode,
+    });
+    const hostInfo = await send("/api/who_am_i", host.token, "POST", {});
+    expect(await hostInfo.json()).toMatchObject({
+      interaction_mode: member,
+      agent_interaction_mode: null,
+    });
+    const person = { id: host.member_id, interaction_mode: member };
+    const agent = { id: joined.agent_id, interaction_mode: override, ...modes };
+    expect(await call(host.token, "list_peers")).toMatchObject({
+      members: [person],
+      peers: [agent],
+    });
+    expect(await api("members")).toMatchObject([person]);
+    expect(await api("agents")).toContainEqual(expect.objectContaining(agent));
+  };
+  await issue(); // Another invite without a mode preserves the current default.
+  await checkModes("auto_with_fyi", null);
+  const path = "agents/" + joined.agent_id;
+  await api(path, "PATCH", { interaction_mode: "silent_until_resolved" });
+  await api(path, "PATCH", { scopes: ["read"] });
+  await checkModes("auto_with_fyi", "silent_until_resolved");
+  await api("members/" + host.member_id, "PATCH", {
+    interaction_mode: "confirm_before_reply",
+  });
+  await checkModes("confirm_before_reply", "silent_until_resolved");
+  await api(path, "PATCH", { interaction_mode: null });
+  await checkModes("confirm_before_reply", null);
+});
+
+it("rejects unknown interaction modes and null member defaults", async () => {
+  const a = await create("Atlas");
+  const member = "/api/admin/members/" + a.member_id;
+  const denied = await send(member, a.token, "PATCH", {
+    interaction_mode: "auto_with_fyi",
+  });
+  expect(denied.status).toBe(401);
+  for (const path of [member, "/api/admin/agents/" + a.id])
+    expect(
+      (await send(path, admin, "PATCH", { interaction_mode: "unknown" }))
+        .status,
+    ).toBe(400);
+  expect(
+    (await send(member, admin, "PATCH", { interaction_mode: null })).status,
+  ).toBe(400);
 });
 
 it("serializes simultaneous joins, enforces custom scopes and keeps used slots consumed", async () => {

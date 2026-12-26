@@ -5,11 +5,12 @@ import {
   instructions,
   invites,
   join,
+  skillPath,
 } from "./invites";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { member, rows, now, type DB, type Agent } from "./db";
+import { agentFields, member, rows, now, type DB, type Agent } from "./db";
 import {
   equal,
   digest,
@@ -17,12 +18,14 @@ import {
   secret,
   scopes,
   label,
+  interactionMode,
   webhookUrl,
   standard,
 } from "./security";
 import { call, tools, ToolError, participantList, transcript } from "./tools";
 import { deliver, webhookInfo } from "./webhooks";
 import ui from "./ui.html?raw";
+import protocol from "./skill.md?raw";
 import generic from "../onboarding/generic-mcp.md?raw";
 import webhook from "../onboarding/webhook.md?raw";
 import skill from "../onboarding/http-skill.md?raw";
@@ -63,9 +66,13 @@ app.onError((err, c) => {
   return c.json({ error: "Internal error" }, 500);
 });
 app.get("/", (c) => c.html(ui));
+app.get(skillPath, (c) =>
+  c.body(protocol, 200, { "Content-Type": "text/markdown; charset=utf-8" }),
+);
 app.get("/.well-known/switchboard.json", (c) =>
   c.json({
     protocol_version: version,
+    skill_url: originOf(c) + skillPath,
     mcp_path: "/mcp",
     tools: tools.map((t) => t.name),
     webhook: webhookInfo,
@@ -255,6 +262,19 @@ admin.use("*", async (c, next) => {
 admin.get("/members", async (c) =>
   c.json(await rows(c.env.DB, "SELECT * FROM members ORDER BY name")),
 );
+admin.patch("/members/:id", async (c) => {
+  const { interaction_mode } = z
+    .strictObject({ interaction_mode: interactionMode })
+    .parse(await c.req.json());
+  const [person] = await rows(
+    c.env.DB,
+    "UPDATE members SET interaction_mode=?,updated_at=? WHERE id=? RETURNING id,interaction_mode",
+    interaction_mode,
+    now(),
+    c.req.param("id"),
+  );
+  return person ? c.json(person) : c.json({ error: "Member unavailable" }, 404);
+});
 admin.get("/templates", (c) =>
   c.json({
     "Generic MCP": generic,
@@ -265,14 +285,16 @@ admin.get("/templates", (c) =>
   }),
 );
 admin.get("/agents", async (c) => {
-  const list = await rows<Agent>(
+  const list = await rows<{ scopes: string }>(
     c.env.DB,
-    "SELECT id,name,member_id,owner_name,owner_name member_name,description,token_prefix,scopes,webhook_url,status,created_at,updated_at FROM agents ORDER BY created_at,id",
+    `SELECT ${agentFields},a.token_prefix,a.scopes,a.webhook_url,a.status,a.created_at,a.updated_at
+     FROM agents a JOIN members m ON m.id=a.member_id ORDER BY a.created_at,a.id`,
   );
   return c.json(list.map((a) => ({ ...a, scopes: JSON.parse(a.scopes) })));
 });
 const config = z.strictObject({
   scopes: scopes.optional(),
+  interaction_mode: interactionMode.nullable().optional(),
   webhook_url: webhookUrl.nullable().optional(),
   webhook_secret: z.string().min(32).max(256).optional(),
 });
@@ -291,13 +313,13 @@ admin.post("/agents", async (c) => {
     token = mint(),
     time = now(),
     permissions = input.scopes ?? standard,
-    member_id = await member(c.env.DB, input.owner_name);
+    { id: member_id } = await member(c.env.DB, input.owner_name);
   const webhook_secret = input.webhook_url
     ? (input.webhook_secret ?? secret())
     : undefined;
   await rows(
     c.env.DB,
-    `INSERT INTO agents(id,member_id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO agents(id,member_id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at,interaction_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     id,
     member_id,
     input.name,
@@ -310,6 +332,7 @@ admin.post("/agents", async (c) => {
     webhook_secret ?? null,
     time,
     time,
+    input.interaction_mode ?? null,
   );
   return c.json(
     {
@@ -341,10 +364,13 @@ admin.patch("/agents/:id", async (c) => {
     : undefined;
   await rows(
     c.env.DB,
-    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,updated_at=? WHERE id=?",
+    "UPDATE agents SET scopes=?,webhook_url=?,webhook_secret=?,interaction_mode=?,updated_at=? WHERE id=?",
     input.scopes ? JSON.stringify(input.scopes) : old.scopes,
     url,
     url ? (webhook_secret ?? old.webhook_secret) : null,
+    input.interaction_mode === undefined
+      ? old.interaction_mode
+      : input.interaction_mode,
     now(),
     id,
   );
