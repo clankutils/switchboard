@@ -14,12 +14,16 @@ const env = {
 };
 serve({
   port: Number(PORT),
-  fetch: (req) =>
-    app.fetch(req, env, {
-      waitUntil(p) {
-        p.catch(console.error);
+  fetch: (req, { incoming }) =>
+    app.fetch(
+      req,
+      { ...env, CLIENT_IP: incoming.socket.remoteAddress ?? "unknown" },
+      {
+        waitUntil(p) {
+          p.catch(console.error);
+        },
+        passThroughOnException() {},
+        props: {},
       },
-      passThroughOnException() {},
-      props: {},
-    }),
+    ),
 });

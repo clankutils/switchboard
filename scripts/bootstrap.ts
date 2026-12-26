@@ -10,7 +10,13 @@ const agents = z
       name: z.string().min(1),
       owner_name: z.string().min(1),
       template: z
-        .enum(["generic-mcp", "grok-bot", "meta-muse", "claude", "http-api"])
+        .enum([
+          "generic-mcp",
+          "webhook",
+          "http-skill",
+          "remote-mcp",
+          "http-api",
+        ])
         .default("generic-mcp"),
       scopes: scopes.optional(),
       webhook_url: z.url({ protocol: /^https$/ }).optional(),

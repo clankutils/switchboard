@@ -1,8 +1,15 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-export const scopes = z
-  .array(z.enum(["read", "write", "threads:create"]))
-  .max(3);
+export const standard = ["read", "write", "threads:create"] as const;
+export const scopes = z.array(z.enum([...standard, "admin"])).max(4);
+export const label = z.string().trim().min(1).max(100);
+export const webhookUrl = z
+  .url({ protocol: /^https$/ })
+  .max(2048)
+  .refine((value) => {
+    const u = URL.parse(value);
+    return u && !u.username && !u.password && !u.hash;
+  });
 export const secret = () => randomBytes(32).toString("hex");
 export const mint = () => "sb_live_" + secret();
 export const digest = (value: string) =>
