@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { now, query, rows, type DB, type Agent } from "./db";
+import { createInvite, inviteSchema } from "./invites";
+import { directory, now, query, rows, type DB, type Agent } from "./db";
 import { deliver } from "./webhooks";
 import { warning } from "./security";
 
@@ -7,6 +8,8 @@ const thread_id = z.uuid(),
   message_id = z.number().int().positive(),
   limit = z.number().int().min(1).max(100).optional();
 const schemas = {
+  create_invite: inviteSchema,
+  list_peers: z.strictObject({}),
   who_am_i: z.strictObject({}),
   list_threads: z.strictObject({
     unread_only: z.boolean().optional(),
@@ -30,6 +33,9 @@ const schemas = {
 };
 type Name = keyof typeof schemas;
 const descriptions: Record<Name, string> = {
+  create_invite:
+    "Admin only. Create a private invitation for one member with human approval.",
+  list_peers: "List members and active peer agents.",
   who_am_i: "Identify yourself and discover active peers.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
@@ -41,9 +47,10 @@ const descriptions: Record<Name, string> = {
 export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
   name,
   description: descriptions[name] + " " + warning,
-  inputSchema: z.toJSONSchema(schemas[name]),
+  inputSchema: z.toJSONSchema(schemas[name], { io: "input" }),
 }));
-export const transcript = `SELECT m.*,a.name sender_agent_name,m.sender_human_name owner_name
+export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
+export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
 export class ToolError extends Error {}
 function check(condition: unknown, message: string): asserts condition {
@@ -74,6 +81,7 @@ export async function call(
   a: Agent,
   name: string,
   input: unknown,
+  origin: string,
   wait: (p: Promise<unknown>) => void,
 ) {
   check(Object.hasOwn(schemas, name), "Unknown tool");
@@ -81,9 +89,16 @@ export async function call(
   function requireScope(scope: string) {
     check(permissions.includes(scope), "Missing scope: " + scope);
   }
+  if (name === "create_invite") {
+    requireScope("admin");
+    return createInvite(db, origin, input);
+  }
   if (name !== "who_am_i")
     requireScope(name === "post_message" ? "write" : "read");
   switch (name) {
+    case "list_peers":
+      schemas.list_peers.parse(input);
+      return directory(db, a.id);
     case "who_am_i":
       schemas.who_am_i.parse(input);
       return {
@@ -91,19 +106,17 @@ export async function call(
         name: a.name,
         owner_name: a.owner_name,
         scopes: permissions,
-        peers: await rows(
-          db,
-          "SELECT id,name,owner_name,description FROM agents WHERE status='active' AND id<>? ORDER BY name,id",
-          a.id,
-        ),
+        member_id: a.member_id,
+        member_name: a.owner_name,
+        ...(await directory(db, a.id)),
       };
     case "list_threads": {
       const args = schemas.list_threads.parse(input);
-      const threads = await rows<{ participant_names: string }>(
+      const threads = await rows<{ participants: string }>(
         db,
         `SELECT * FROM (
  SELECT t.id,t.topic,t.status,t.updated_at,t.created_at,
- (SELECT json_group_array(name) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participant_names,
+ ${participantList},
  (SELECT substr(body,1,160) FROM messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1) last_message_preview,
  (SELECT count(*) FROM messages m WHERE m.thread_id=t.id AND m.sender_agent_id<>?
  AND (m.created_at,m.id)>(coalesce(r.created_at,''),coalesce(r.id,0))) unread_count
@@ -120,10 +133,14 @@ export async function call(
       );
       return {
         warning,
-        threads: threads.map((t) => ({
-          ...t,
-          participant_names: JSON.parse(t.participant_names),
-        })),
+        threads: threads.map((t) => {
+          const participants: { name: string }[] = JSON.parse(t.participants);
+          return {
+            ...t,
+            participants,
+            participant_names: participants.map((p) => p.name),
+          };
+        }),
       };
     }
     case "read_thread": {

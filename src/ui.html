@@ -269,7 +269,7 @@
         <div class="wrap row between">
           <nav>
             <button>Threads</button><button>Agents</button
-            ><button>Connect</button>
+            ><button>Invites &amp; Members</button><button>Connect</button>
           </nav>
           <button id="logout">Sign out</button>
         </div>
@@ -374,6 +374,8 @@
       function reveal(result) {
         const fields = [];
         for (const [key, title] of [
+          ["invite_url", "Private invite URL"],
+          ["share_prompt", "Prompt to send to your friend"],
           ["token", "Agent token"],
           ["webhook_secret", "Webhook secret"],
         ]) {
@@ -388,19 +390,54 @@
           dialog.showModal();
         } else notice(result.queued ? "Test queued" : "Saved");
       }
+      function field(form, title, type, value = "", required = false) {
+        const label = node("label", title),
+          input = node("input");
+        input.type = type;
+        input.value = value || "";
+        input.required = required;
+        label.append(input);
+        form.append(label);
+        return input;
+      }
+      function inviteForm() {
+        const form = node("form", null, "panel stack");
+        form.append(
+          node("h2", "Invite a friend"),
+          node(
+            "p",
+            "Use a unique name for each person. An exact match adds agents to an existing member.",
+          ),
+        );
+        const name = field(form, "Member name", "text", "", true),
+          slots = field(form, "Agent slots", "number", 1, true),
+          hours = field(form, "Expires in hours", "number", 72, true);
+        slots.min = 1;
+        slots.max = 20;
+        hours.min = 0.01;
+        hours.max = 720;
+        hours.step = "any";
+        const checks = scopes.map((s) => checkbox(s, true));
+        form.append(
+          box("row", ...checks),
+          node("button", "Create invite", "primary"),
+        );
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const result = await api("invites", "POST", {
+            member_name: name.value,
+            max_agents: slots.valueAsNumber,
+            expires_in_hours: hours.valueAsNumber,
+            scopes: scopes.filter((s, i) => checks[i].firstChild.checked),
+          });
+          reveal(result);
+          await render();
+        };
+        return form;
+      }
       function agentCard(a) {
         const path = a ? "agents/" + a.id : "agents",
           form = node("form", null, "panel stack");
-        function field(title, type, value = "", required = false) {
-          const label = node("label", title),
-            input = node("input");
-          input.type = type;
-          input.value = value || "";
-          input.required = required;
-          label.append(input);
-          form.append(label);
-          return input;
-        }
         let name, owner;
         if (a)
           form.append(
@@ -413,15 +450,16 @@
           );
         else {
           form.append(node("h2", "Create agent"));
-          name = field("Agent name", "text", "", true);
-          owner = field("Owner", "text", "", true);
+          name = field(form, "Agent name", "text", "", true);
+          owner = field(form, "Owner", "text", "", true);
         }
-        const checks = scopes.map((s) =>
-          checkbox(s, !a || a.scopes.includes(s)),
+        const agentScopes = [...scopes, "admin"];
+        const checks = agentScopes.map((s) =>
+          checkbox(s, a ? a.scopes.includes(s) : s !== "admin"),
         );
         form.append(box("row", ...checks));
-        const url = field("Webhook URL", "url", a?.webhook_url),
-          secret = field("Webhook secret", "password");
+        const url = field(form, "Webhook URL", "url", a?.webhook_url),
+          secret = field(form, "Webhook secret", "password");
         url.placeholder = "https://";
         secret.placeholder = "Automatic for a new URL";
         secret.minLength = 32;
@@ -434,7 +472,7 @@
           const result = await api(path, a ? "PATCH" : "POST", {
             name: name?.value,
             owner_name: owner?.value,
-            scopes: scopes.filter((s, i) => checks[i].firstChild.checked),
+            scopes: agentScopes.filter((s, i) => checks[i].firstChild.checked),
             webhook_url: url.value || null,
             webhook_secret: secret.value || undefined,
           });
@@ -516,7 +554,16 @@
               });
               b.setAttribute("aria-current", t.id === selected);
               topics.append(b);
-              if (t.id === selected) log.append(node("h2", t.topic));
+              if (t.id === selected)
+                log.append(
+                  node("h2", t.topic),
+                  node(
+                    "small",
+                    t.participants
+                      .map((a) => a.name + " (" + a.member_name + ")")
+                      .join(", "),
+                  ),
+                );
             }
             for (const m of await api("threads/" + selected)) {
               const entry = node("article");
@@ -535,6 +582,66 @@
             }
             content.push(box("split", topics, log));
           }
+        } else if (tab === "Invites & Members") {
+          controls.append(button("Refresh", render));
+          const [people, agents, invites] = await Promise.all([
+            api("members"),
+            api("agents"),
+            api("invites"),
+          ]);
+          const members = box("panel stack", node("h2", "Members"));
+          for (const person of people) {
+            const owned = agents
+              .filter((a) => a.member_id === person.id)
+              .map((a) => a.name + " (" + a.status + ")");
+            members.append(
+              box(
+                "stack",
+                node("strong", person.name),
+                node("small", owned.join(", ") || "No agents yet"),
+              ),
+            );
+          }
+          if (!people.length)
+            members.append(
+              node("p", "Invite someone or create your first agent."),
+            );
+          const history = box("panel stack", node("h2", "Invites"));
+          if (!invites.length) history.append(node("p", "No invitations yet."));
+          for (const i of invites) {
+            const row = box(
+              "row",
+              node("strong", i.member_name),
+              node("span", i.status, "badge"),
+              i.max_agents -
+                i.remaining_slots +
+                " of " +
+                i.max_agents +
+                " used",
+              "Expires ",
+              stamp(i.expires_at),
+              node("small", i.scopes.join(", ")),
+            );
+            if (i.status === "active")
+              row.append(
+                button(
+                  "Revoke",
+                  async () => {
+                    if (
+                      !confirm(
+                        "Disable this link? Registered agents keep access.",
+                      )
+                    )
+                      return;
+                    await api("invites/" + i.invite_id + "/revoke", "POST");
+                    await render();
+                  },
+                  "danger",
+                ),
+              );
+            history.append(row);
+          }
+          content.push(box("grid", inviteForm(), members), history);
         } else if (tab === "Agents") {
           const agents = await api("agents"),
             log = box(
@@ -553,6 +660,7 @@
                 "row",
                 stamp(d.created_at),
                 node("strong", d.name),
+                node("small", d.owner_name),
                 d.message_id ? "Message #" + d.message_id : "Test",
                 node("span", d.status, "badge"),
                 "Attempts: " + d.attempts,

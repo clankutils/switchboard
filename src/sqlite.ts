@@ -3,7 +3,23 @@ import { readFileSync } from "node:fs";
 import type { DB, Statement, Value } from "./db";
 export function sqlite(file = ":memory:"): DB {
   const db = new DatabaseSync(file);
-  db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('agents') WHERE name='member_id'",
+        )
+        .get()
+    )
+      db.exec(readFileSync("migrations/0002_members_and_invites.sql", "utf8"));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    db.close();
+    throw error;
+  }
   type Local = Statement & { execute: () => { results: unknown[] } };
   function prepare(sql: string, params: Value[] = []): Local {
     const execute = () => ({ results: db.prepare(sql).all(...params) });

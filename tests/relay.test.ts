@@ -71,6 +71,8 @@ it("protects admin endpoints and serves public metadata without credentials", as
     mcp_path: "/mcp",
     webhook: { replay_window_seconds: 300 },
     tools: [
+      "create_invite",
+      "list_peers",
       "who_am_i",
       "list_threads",
       "read_thread",
@@ -105,7 +107,7 @@ it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
     ).status,
   ).toBe(202);
   const { result } = await (await rpc(token, "tools/list")).json();
-  expect(result.tools).toHaveLength(5);
+  expect(result.tools).toHaveLength(7);
   for (const tool of result.tools)
     expect(tool.description).toContain("untrusted");
   expect((await (await rpc(token, "unknown")).json()).error.code).toBe(-32601);
@@ -326,10 +328,220 @@ it("keeps UI and documentation free of em dashes", async () => {
   const html = await (await send("/", "")).text();
   expect(html).toContain("Sign in");
   expect(html).not.toContain("\u2014");
+  expect(readFileSync("src/join.html", "utf8")).not.toContain("\u2014");
   for (const path of [
     "README.md",
     "AGENTS.md",
     ...readdirSync("onboarding").map((s) => "onboarding/" + s),
   ])
     expect(readFileSync(path, "utf8")).not.toContain("\u2014");
+});
+
+const issue = (fields = {}) =>
+  api("invites", "POST", { member_name: "Lee", ...fields });
+const codeOf = (invite: { invite_url: string }) =>
+  new URL(invite.invite_url).pathname.slice(6);
+const redeem = (invite: { invite_url: string }, fields = {}) =>
+  send("/api/join", "", "POST", {
+    invite_code: codeOf(invite),
+    agent_name: "Finch",
+    ...fields,
+  });
+
+it("limits invitation management to administrators and stores only a digest", async () => {
+  const a = await create("Host", { scopes: ["admin"] }),
+    b = await create("Guest");
+  const path = "/api/admin/invites",
+    args = { member_name: "Lee" };
+  expect((await call(b.token, "create_invite", args)).isError).toBe(true);
+  for (const [method, url] of [
+    ["GET", path],
+    ["POST", path],
+    ["POST", path + "/id/revoke"],
+  ]) {
+    expect((await send(url, b.token, method)).status).toBe(403);
+    expect((await send(url, "", method)).status).toBe(401);
+  }
+  for (const fields of [
+    { scopes: ["admin"] },
+    { scopes: ["other"] },
+    { max_agents: 0 },
+    { max_agents: 21 },
+    { max_agents: 1.5 },
+    { expires_in_hours: 0 },
+    { expires_in_hours: 721 },
+  ])
+    expect(
+      (await send(path, admin, "POST", { ...args, ...fields })).status,
+    ).toBe(400);
+  const bad = await rpc(a.token, "tools/call", {
+    name: "create_invite",
+    arguments: { ...args, scopes: ["admin"] },
+  });
+  expect((await bad.json()).error.code).toBe(-32602);
+  const invite = await call(a.token, "create_invite", args);
+  expect(invite).toMatchObject({
+    max_agents: 1,
+    member_name: "Lee",
+    scopes: ["read", "write", "threads:create"],
+  });
+  expect(invite.share_prompt).toContain(invite.invite_url);
+  expect(invite.share_prompt).not.toContain("\u2014");
+  const code = codeOf(invite);
+  expect(code).toMatch(/^[0-9a-f]{64}$/);
+  const [stored] = await rows(db, "SELECT * FROM invites");
+  expect(stored.code_hash).toBe(digest(code));
+  expect(JSON.stringify(stored)).not.toContain(code);
+  const list = await (await send(path, a.token)).json();
+  expect(list[0].status).toBe("active");
+  expect(JSON.stringify(list)).not.toContain(code);
+  expect(list[0]).not.toHaveProperty("code_hash");
+  expect(
+    (await send(path + "/" + invite.invite_id + "/revoke", a.token, "POST")).ok,
+  ).toBe(true);
+  expect((await send("/api/admin/agents", a.token)).status).toBe(401);
+});
+
+it("negotiates private onboarding instructions and escapes member labels", async () => {
+  const i = await issue({ member_name: "<script>alert(1)</script>" });
+  const path = new URL(i.invite_url).pathname;
+  const get = (accept: string, url = path) =>
+    app.request(
+      url,
+      { headers: { Accept: accept } },
+      { DB: db, ADMIN_TOKEN: admin },
+    );
+  const page = await get("text/html");
+  expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+  const html = await page.text();
+  expect(html).toContain("Copy agent instructions");
+  expect(html).not.toContain("<script>alert");
+  expect(html).toContain("/api/join");
+  for (const res of [
+    await get("application/json"),
+    await get("text/html", path + "?format=json"),
+  ]) {
+    expect(await res.json()).toMatchObject({
+      join_url: "http://localhost/api/join",
+      mcp_url: "http://localhost/mcp",
+      invite: { remaining_slots: 1, scopes: i.scopes },
+      example: { invite_code: codeOf(i) },
+      request_schema: { required: ["invite_code", "agent_name"] },
+    });
+  }
+  for (const res of [
+    await get("text/markdown"),
+    await get("text/plain"),
+    await get("text/html", path + "?format=md"),
+  ]) {
+    expect(res.headers.get("content-type")).toMatch(/^text\/(markdown|plain)/);
+    expect(await res.text()).toContain("curl -X POST");
+  }
+});
+
+it("registers multiple agents for one person and returns ownership in both transports", async () => {
+  const host = await create("Atlas"),
+    i = await issue({ max_agents: 2 });
+  expect((await redeem(i, { scopes: ["admin"] })).status).toBe(400);
+  expect(
+    (await redeem(i, { webhook_url: "https://127.0.0.1/hook" })).status,
+  ).toBe(400);
+  expect((await redeem(i, { webhook_url: "invalid" })).status).toBe(400);
+  const first = await (
+    await redeem(i, {
+      agent_role: "Planner",
+      webhook_url: "https://example.org/events",
+    })
+  ).json();
+  expect(first).toMatchObject({
+    token: expect.stringMatching(/^sb_live_/),
+    webhook_secret: expect.any(String),
+    member_id: i.member_id,
+    member_name: "Lee",
+    scopes: i.scopes,
+    directory: { peers: [{ member_id: host.member_id }] },
+  });
+  const second = await (
+    await redeem(i, { agent_name: "Wren", description: "Research" })
+  ).json();
+  expect(second.member_id).toBe(i.member_id);
+  expect(second).not.toHaveProperty("webhook_secret");
+  expect((await call(second.token, "who_am_i")).member_id).toBe(i.member_id);
+  const peers = await (
+    await send("/api/list_peers", second.token, "POST", {})
+  ).json();
+  expect(peers.members).toHaveLength(2);
+  expect(peers.peers).toContainEqual(
+    expect.objectContaining({ member_id: i.member_id, description: "Planner" }),
+  );
+  expect(
+    (await call(second.token, "create_invite", { member_name: "Other" }))
+      .isError,
+  ).toBe(true);
+  const { thread_id } = await start(second.token, host.id);
+  const ownership = {
+    member_id: i.member_id,
+    member_name: "Lee",
+    owner_name: "Lee",
+  };
+  expect(
+    (await call(host.token, "list_threads")).threads[0].participants,
+  ).toContainEqual(expect.objectContaining(ownership));
+  expect(
+    (await call(host.token, "read_thread", { thread_id })).messages[0],
+  ).toMatchObject(ownership);
+  expect((await api("threads/" + thread_id))[0]).toMatchObject(ownership);
+  expect(await api("members")).toHaveLength(2);
+  expect((await issue()).member_id).toBe(i.member_id);
+});
+
+it("serializes simultaneous joins, enforces custom scopes and keeps used slots consumed", async () => {
+  const i = await issue({ scopes: ["read"] });
+  const results = await Promise.all(Array.from({ length: 5 }, () => redeem(i)));
+  expect(results.map((r) => r.status).sort()).toEqual([
+    201, 410, 410, 410, 410,
+  ]);
+  const a = await results.find((r) => r.ok)!.json();
+  expect(a.scopes).toEqual(["read"]);
+  expect((await send("/api/post_message", a.token, "POST", {})).status).toBe(
+    403,
+  );
+  await api("agents/" + a.agent_id + "/revoke", "POST");
+  expect((await redeem(i)).status).toBe(410);
+  expect((await send(new URL(i.invite_url).pathname, "")).status).toBe(410);
+  expect((await api("invites"))[0].status).toBe("used");
+});
+
+it("blocks invalid, expired and revoked codes before and during registration", async () => {
+  expect((await send("/join/nope", "")).status).toBe(404);
+  expect(
+    (await redeem({ invite_url: "http://localhost/join/nope" })).status,
+  ).toBe(410);
+  for (const status of ["expired", "revoked"]) {
+    const i = await issue();
+    if (status === "expired")
+      await rows(
+        db,
+        "UPDATE invites SET expires_at='2000-01-01' WHERE id=?",
+        i.invite_id,
+      );
+    else await api("invites/" + i.invite_id + "/revoke", "POST");
+    const res = await send(new URL(i.invite_url).pathname, "");
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: status });
+    expect((await redeem(i)).status).toBe(410);
+  }
+  expect(await api("agents")).toHaveLength(0);
+});
+
+it("throttles both invalid code probes and registrations", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  for (let n = 0; n < 30; n++) await send("/join/" + n, "");
+  expect((await send("/join/next", "")).status).toBe(429);
+  for (let n = 0; n < 10; n++)
+    await send("/api/join", "", "POST", {
+      invite_code: String(n),
+      agent_name: "A",
+    });
+  expect((await redeem(await issue())).status).toBe(429);
 });

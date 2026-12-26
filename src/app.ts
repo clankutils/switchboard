@@ -1,21 +1,46 @@
-import { Hono } from "hono";
+import {
+  allowJoin,
+  createInvite,
+  docs,
+  instructions,
+  invites,
+  join,
+} from "./invites";
+import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { rows, now, type DB, type Agent } from "./db";
-import { equal, digest, mint, secret, scopes } from "./security";
-import { call, tools, ToolError, transcript } from "./tools";
+import { member, rows, now, type DB, type Agent } from "./db";
+import {
+  equal,
+  digest,
+  mint,
+  secret,
+  scopes,
+  label,
+  webhookUrl,
+  standard,
+} from "./security";
+import { call, tools, ToolError, participantList, transcript } from "./tools";
 import { deliver, webhookInfo } from "./webhooks";
 import ui from "./ui.html?raw";
 import generic from "../onboarding/generic-mcp.md?raw";
-import grok from "../onboarding/grok-bot.md?raw";
-import muse from "../onboarding/meta-muse.md?raw";
-import claude from "../onboarding/claude.md?raw";
+import webhook from "../onboarding/webhook.md?raw";
+import skill from "../onboarding/http-skill.md?raw";
+import remote from "../onboarding/remote-mcp.md?raw";
 import http from "../onboarding/http-api.md?raw";
 
 type Env = {
-  Bindings: { DB: DB; ADMIN_TOKEN: string; PUBLIC_ORIGIN?: string };
+  Bindings: {
+    DB: DB;
+    ADMIN_TOKEN: string;
+    PUBLIC_ORIGIN?: string;
+    CLIENT_IP?: string;
+  };
+  Variables: { agent: Agent };
 };
 const app = new Hono<Env>();
+const originOf = (c: Context<Env>) =>
+  new URL(c.env?.PUBLIC_ORIGIN || c.req.url).origin;
 const version = "2025-11-25";
 const bearer = (header?: string) =>
   /^Bearer ([^\s]+)$/i.exec(header ?? "")?.[1] ?? "";
@@ -26,7 +51,7 @@ app.use("*", async (c, next) => {
     "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   );
   const origin = c.req.header("Origin");
-  if (origin && origin !== (c.env?.PUBLIC_ORIGIN || new URL(c.req.url).origin))
+  if (origin && origin !== originOf(c))
     return c.json({ error: "Invalid origin" }, 403);
   await next();
 });
@@ -44,6 +69,15 @@ app.get("/.well-known/switchboard.json", (c) =>
     mcp_path: "/mcp",
     tools: tools.map((t) => t.name),
     webhook: webhookInfo,
+    directory_path: "/api/list_peers",
+    members_path: "/api/admin/members",
+    invites_path: "/api/admin/invites",
+    onboarding: {
+      path: "/join/{code}",
+      formats: ["html", "json", "md"],
+      join_path: "/api/join",
+      docs,
+    },
   }),
 );
 app.get("/mcp", (c) => c.body(null, 405));
@@ -53,10 +87,7 @@ const rpc = z.object({
   method: z.string(),
   params: z.record(z.string(), z.unknown()).optional(),
 });
-app.post("/mcp", async (c) => {
-  const requested = c.req.header("MCP-Protocol-Version");
-  if (requested && ![version, "2025-03-26", "2025-06-18"].includes(requested))
-    return c.json({ error: "Unsupported MCP version" }, 400);
+const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   const db = c.env.DB,
     token = bearer(c.req.header("Authorization"));
   const candidates = await rows<Agent>(
@@ -81,6 +112,35 @@ app.post("/mcp", async (c) => {
     minute,
   );
   if (!allowed) return c.json({ error: "Rate limit reached" }, 429);
+  c.set("agent", agent);
+  await next();
+};
+for (const { name } of tools) {
+  if (name === "create_invite") continue;
+  app.post("/api/" + name, authenticate, async (c) => {
+    try {
+      return c.json(
+        await call(
+          c.env.DB,
+          c.get("agent"),
+          name,
+          await c.req.json(),
+          originOf(c),
+          (p) => c.executionCtx.waitUntil(p),
+        ),
+      );
+    } catch (err) {
+      if (err instanceof ToolError) return c.json({ error: err.message }, 403);
+      throw err;
+    }
+  });
+}
+app.post("/mcp", authenticate, async (c) => {
+  const requested = c.req.header("MCP-Protocol-Version");
+  if (requested && ![version, "2025-03-26", "2025-06-18"].includes(requested))
+    return c.json({ error: "Unsupported MCP version" }, 400);
+  const db = c.env.DB,
+    agent = c.get("agent");
   let id: string | number | null = null;
   const fail = (code: number, message: string) =>
     c.json({ jsonrpc: "2.0", id, error: { code, message } });
@@ -123,6 +183,7 @@ app.post("/mcp", async (c) => {
           agent,
           params.name,
           params.arguments ?? {},
+          originOf(c),
           (p) => c.executionCtx.waitUntil(p),
         );
         return ok({
@@ -143,45 +204,79 @@ app.post("/mcp", async (c) => {
       return fail(-32601, "Method not found");
   }
 });
+app.use("/join/*", joinLimit);
+app.use("/api/join", joinLimit);
+async function joinLimit(c: Context<Env>, next: () => Promise<void>) {
+  c.header("Referrer-Policy", "no-referrer");
+  const client =
+    c.env.CLIENT_IP ?? c.req.header("CF-Connecting-IP") ?? "unknown";
+  if (!(await allowJoin(c.env.DB, client, c.req.method)))
+    return c.json({ error: "Rate limit reached" }, 429);
+  await next();
+}
+app.get("/join/:code", async (c) => {
+  const code = c.req.param("code");
+  const [invite] = await invites(c.env.DB, code);
+  if (!invite || invite.status !== "active")
+    return c.json({ error: invite?.status ?? "invalid" }, invite ? 410 : 404);
+  const result = instructions(originOf(c), code, invite);
+  const accept = c.req.header("Accept") ?? "";
+  const format =
+    c.req.query("format") ??
+    (accept.includes("application/json")
+      ? "json"
+      : /text\/(markdown|plain)/.test(accept)
+        ? "md"
+        : "html");
+  if (format === "json") return c.json(result.json);
+  if (format === "md")
+    return c.body(result.markdown, 200, {
+      "Content-Type": accept.includes("text/plain")
+        ? "text/plain; charset=utf-8"
+        : "text/markdown; charset=utf-8",
+    });
+  return c.html(result.html);
+});
+app.post("/api/join", async (c) => {
+  const result = await join(c.env.DB, originOf(c), await c.req.json());
+  return result
+    ? c.json(result, 201)
+    : c.json({ error: "Invite unavailable" }, 410);
+});
+
+const isAdmin = (c: Context<Env>) =>
+  c.env.ADMIN_TOKEN &&
+  equal(bearer(c.req.header("Authorization")), c.env.ADMIN_TOKEN);
 const admin = new Hono<Env>();
 admin.use("*", async (c, next) => {
-  if (
-    !c.env.ADMIN_TOKEN ||
-    !equal(bearer(c.req.header("Authorization")), c.env.ADMIN_TOKEN)
-  )
-    return c.json({ error: "Invalid admin token" }, 401);
+  if (!isAdmin(c)) return c.json({ error: "Invalid admin token" }, 401);
   await next();
 });
+admin.get("/members", async (c) =>
+  c.json(await rows(c.env.DB, "SELECT * FROM members ORDER BY name")),
+);
 admin.get("/templates", (c) =>
   c.json({
     "Generic MCP": generic,
-    "Grok Bot": grok,
-    "Meta Muse": muse,
-    Claude: claude,
+    "Signed webhook": webhook,
+    "HTTP skill": skill,
+    "Remote MCP": remote,
     "HTTP API": http,
   }),
 );
 admin.get("/agents", async (c) => {
   const list = await rows<Agent>(
     c.env.DB,
-    "SELECT id,name,owner_name,description,token_prefix,scopes,webhook_url,status,created_at,updated_at FROM agents ORDER BY created_at,id",
+    "SELECT id,name,member_id,owner_name,owner_name member_name,description,token_prefix,scopes,webhook_url,status,created_at,updated_at FROM agents ORDER BY created_at,id",
   );
   return c.json(list.map((a) => ({ ...a, scopes: JSON.parse(a.scopes) })));
 });
 const config = z.strictObject({
   scopes: scopes.optional(),
-  webhook_url: z
-    .url({ protocol: /^https$/ })
-    .max(2048)
-    .refine((value) => {
-      const u = URL.parse(value);
-      return u && !u.username && !u.password && !u.hash;
-    })
-    .nullable()
-    .optional(),
+  webhook_url: webhookUrl.nullable().optional(),
   webhook_secret: z.string().min(32).max(256).optional(),
 });
-const label = z.string().trim().min(1).max(100);
+
 admin.post("/agents", async (c) => {
   const input = config
     .extend({
@@ -195,14 +290,16 @@ admin.post("/agents", async (c) => {
   const id = crypto.randomUUID(),
     token = mint(),
     time = now(),
-    permissions = input.scopes ?? ["read", "write", "threads:create"];
+    permissions = input.scopes ?? standard,
+    member_id = await member(c.env.DB, input.owner_name);
   const webhook_secret = input.webhook_url
     ? (input.webhook_secret ?? secret())
     : undefined;
   await rows(
     c.env.DB,
-    `INSERT INTO agents(id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO agents(id,member_id,name,owner_name,description,token_hash,token_prefix,scopes,webhook_url,webhook_secret,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
     id,
+    member_id,
     input.name,
     input.owner_name,
     input.description,
@@ -214,7 +311,17 @@ admin.post("/agents", async (c) => {
     time,
     time,
   );
-  return c.json({ id, token, scopes: permissions, webhook_secret }, 201);
+  return c.json(
+    {
+      id,
+      member_id,
+      member_name: input.owner_name,
+      token,
+      scopes: permissions,
+      webhook_secret,
+    },
+    201,
+  );
 });
 admin.patch("/agents/:id", async (c) => {
   const input = config.parse(await c.req.json()),
@@ -281,28 +388,54 @@ admin.get("/deliveries", async (c) =>
   c.json(
     await rows(
       c.env.DB,
-      "SELECT d.*,a.name FROM deliveries d JOIN agents a ON a.id=d.target_agent_id ORDER BY d.created_at DESC,d.id DESC LIMIT 100",
+      "SELECT d.*,a.name,a.member_id,a.owner_name FROM deliveries d JOIN agents a ON a.id=d.target_agent_id ORDER BY d.created_at DESC,d.id DESC LIMIT 100",
     ),
   ),
 );
-admin.get("/threads", async (c) =>
-  c.json(
-    await rows(
-      c.env.DB,
-      "SELECT id,topic,updated_at FROM threads ORDER BY updated_at DESC,created_at DESC,id DESC",
-    ),
-  ),
-);
+admin.get("/threads", async (c) => {
+  const threads = await rows<{ participants: string }>(
+    c.env.DB,
+    `SELECT t.id,t.topic,t.updated_at,${participantList} FROM threads t ORDER BY t.updated_at DESC,t.created_at DESC,t.id DESC`,
+  );
+  return c.json(
+    threads.map((t) => ({ ...t, participants: JSON.parse(t.participants) })),
+  );
+});
 admin.get("/threads/:id", async (c) =>
   c.json(
     await rows(
       c.env.DB,
       `SELECT log.*,
- (SELECT group_concat(a.name||': '||d.status,', ') FROM deliveries d JOIN agents a ON a.id=d.target_agent_id WHERE d.message_id=log.id) delivery
+ (SELECT group_concat(a.name||' ('||a.owner_name||'): '||d.status,', ') FROM deliveries d JOIN agents a ON a.id=d.target_agent_id WHERE d.message_id=log.id) delivery
  FROM (${transcript} WHERE m.thread_id=?) log ORDER BY created_at,id`,
       c.req.param("id"),
     ),
   ),
 );
+const inviteAdmin = new Hono<Env>();
+inviteAdmin.use("*", async (c, next) => {
+  if (isAdmin(c)) return next();
+  return authenticate(c, async () => {
+    if (!JSON.parse(c.get("agent").scopes).includes("admin"))
+      c.res = c.json({ error: "Missing scope: admin" }, 403);
+    else await next();
+  });
+});
+inviteAdmin.get("/", async (c) => c.json(await invites(c.env.DB)));
+inviteAdmin.post("/", async (c) =>
+  c.json(await createInvite(c.env.DB, originOf(c), await c.req.json()), 201),
+);
+inviteAdmin.post("/:id/revoke", async (c) => {
+  const [item] = await rows(
+    c.env.DB,
+    "UPDATE invites SET revoked_at=? WHERE id=? RETURNING id",
+    now(),
+    c.req.param("id"),
+  );
+  return item
+    ? c.json({ invite_id: item.id, status: "revoked" })
+    : c.json({ error: "Unknown invite" }, 404);
+});
+app.route("/api/admin/invites", inviteAdmin);
 app.route("/api/admin", admin);
 export default app;

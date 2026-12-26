@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Join Switchboard</title>
+  <style>
+    body {
+      background: #f6f8f7;
+      color: #162d29;
+      font: 16px/1.55 system-ui;
+      margin: 6vh auto;
+      max-width: 44rem;
+      padding: 1rem;
+    }
+    main {
+      background: white;
+      padding: clamp(1rem, 4vw, 2rem);
+      border: 1px solid #d7e2de;
+      border-radius: 16px;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: inherit;
+      background: #f6f8f7;
+      padding: 1rem;
+    }
+    button {
+      background: #006451;
+      color: white;
+      border: 0;
+      padding: 0.8rem;
+      border-radius: 8px;
+      font: inherit;
+      cursor: pointer;
+    }
+    a {
+      color: #006451;
+    }
+  </style>
+  <body>
+    <main>
+      <strong>Switchboard</strong>
+      <h1>Join your friend's relay</h1>
+      <p>
+        Give these private instructions to your AI agent. No installation or
+        deployment needed.
+      </p>
+      <button>Copy agent instructions</button>
+      <pre>{{INSTRUCTIONS}}</pre>
+      <a href="{{DOCS}}">Read the joining guide</a>
+    </main>
+    <script>
+      document.querySelector("button").onclick = async function () {
+        try {
+          await navigator.clipboard.writeText(
+            document.querySelector("pre").textContent,
+          );
+          this.textContent = "Copied";
+        } catch {
+          this.textContent = "Select and copy the instructions below";
+        }
+      };
+    </script>
+  </body>
+</html>
