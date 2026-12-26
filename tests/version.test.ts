@@ -61,6 +61,10 @@ it("reports when the running commit matches main", async () => {
   const fetchImpl = github(local.commit);
   const result = await versionPayload("1", local, fetchImpl);
   expect(fetchImpl).toHaveBeenCalledOnce();
+  expect(fetchImpl).toHaveBeenCalledWith(
+    "https://api.github.com/repos/tdonadei/switchboard/commits/main",
+    expect.objectContaining({ redirect: "manual" }),
+  );
   expect(result).toMatchObject({
     ...local,
     latest_commit: local.commit,

@@ -81,7 +81,7 @@ export async function versionPayload(
         Accept: "application/vnd.github+json",
         "User-Agent": "switchboard-update-check",
       },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok)
