@@ -12,6 +12,7 @@ import {
 import { deliver } from "./webhooks";
 import { warning } from "./security";
 import { scanMessage } from "./dlp";
+import { currentBuild } from "./version";
 
 const thread_id = z.uuid(),
   message_id = z.number().int().positive(),
@@ -126,6 +127,8 @@ export async function call(
         member_id: a.member_id,
         member_name: a.owner_name,
         skill_url: origin + skillPath,
+        server_version: currentBuild().version,
+        commit: currentBuild().commit,
         ...(await interactionModes(db, a.id)),
         ...(await directory(db, a.id)),
       };

@@ -29,6 +29,8 @@ Cloudflare provides an HTTPS origin. For Node or Docker behind a reverse proxy, 
 
 ## Upgrades
 
+Check `GET /api/version?check=1` first. Redeploy when `update_available` is true. If `check_error` is set, inspect the checkout instead of assuming the relay is current. Host assistants should follow [Host updates](../src/skill.md#host-updates).
+
 Back up the database first. Protect backups like the live relay because messages and webhook secrets are stored in plaintext. Reuse your admin secret.
 
 - **Workers.** Run `npm ci`, `npm run setup:cf` and `npm run deploy` from the updated checkout. Setup applies remote D1 migrations before deployment.

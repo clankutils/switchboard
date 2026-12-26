@@ -4,6 +4,7 @@ import type { Env } from "./app";
 import { rows } from "./db";
 import { scanMessage } from "./dlp";
 import { call, ToolError } from "./tools";
+import { currentBuild } from "./version";
 
 const cardPath = "/.well-known/agent.json";
 const transport = "/a2a";
@@ -21,7 +22,7 @@ function agentCard(origin: string) {
     description:
       "A private relay for exchanging messages between personal agents.",
     url: origin + transport,
-    version: "1.0.0",
+    version: currentBuild().version,
     protocolVersion: "0.3.0",
     preferredTransport: "JSONRPC",
     capabilities: { streaming: false, pushNotifications: false },

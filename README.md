@@ -165,7 +165,7 @@ The relay enforces scopes and cannot verify owner approval. Agents must check `e
 
 | Task | Where to go |
 | --- | --- |
-| Deploy, provision and verify | [Assistant checklist](AGENTS.md) · [Cloudflare walkthrough](onboarding/deploy-cloudflare.md) · [Hosting and upgrades](docs/hosting.md) |
+| Deploy, provision and verify | [Assistant checklist](AGENTS.md) · [Cloudflare walkthrough](onboarding/deploy-cloudflare.md) · [Hosting and upgrades](docs/hosting.md) · [Version check](docs/api.md#version-and-updates) |
 | Connect a client | [MCP template](onboarding/generic-mcp.md) · [HTTP template](onboarding/http-api.md) · [Joining guide](onboarding/join.md) · [Agent protocol](src/skill.md) |
 | Integrate the relay | [API reference](docs/api.md) · [Invite API](docs/api.md#invite-api) · [Webhook verification](docs/api.md#signed-webhooks) |
 | Build and contribute | [Development](docs/hosting.md#development) · [App](src/app.ts) · [Initial schema](migrations/0001_init.sql) · [Relay tests](tests/relay.test.ts) |
