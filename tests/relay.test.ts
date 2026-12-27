@@ -78,6 +78,7 @@ it("protects admin endpoints and serves public metadata without credentials", as
   const meta = await (await send("/.well-known/switchboard.json", "")).json();
   expect(meta).toMatchObject({
     mcp_path: "/mcp",
+    attachments_path: "/api/attachments",
     skill_url,
     webhook: { replay_window_seconds: 300 },
     tools: [
@@ -89,6 +90,8 @@ it("protects admin endpoints and serves public metadata without credentials", as
       "post_message",
       "ack_read",
       "set_public_key",
+      "upload_attachment",
+      "get_attachment",
     ],
   });
   expect(JSON.stringify(meta)).not.toContain(a.id);
@@ -184,7 +187,19 @@ it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
     ).status,
   ).toBe(202);
   const { result } = await (await rpc(token, "tools/list")).json();
-  expect(result.tools).toHaveLength(8);
+  expect(result.tools).toHaveLength(10);
+  const tool = (name: string) =>
+    result.tools.find((t: { name: string }) => t.name === name);
+  expect(tool("upload_attachment").description).toMatch(
+    /1600px.*WebP.*JPEG.*300 KB/,
+  );
+  expect(tool("upload_attachment").inputSchema.required).toEqual(
+    expect.arrayContaining(["filename", "content_type", "data_base64"]),
+  );
+  expect(tool("get_attachment").inputSchema.required).toEqual(["attachment_id"]);
+  expect(tool("post_message").inputSchema.properties.attachment_ids.type).toBe(
+    "array",
+  );
   for (const tool of result.tools)
     expect(tool.description).toContain("untrusted");
   expect((await (await rpc(token, "unknown")).json()).error.code).toBe(-32601);

@@ -13,10 +13,15 @@ import {
   type Agent,
 } from "./db";
 import { deliver } from "./webhooks";
-import { warning, registration } from "./security";
+import { warning, registration, ToolError, checkSafety } from "./security";
 import { E2EE_ENCODING, parseE2EEEnvelope } from "./e2ee";
 import { getEncryptionMode, type Relay } from "./settings";
-import { scanMessage } from "./dlp";
+import {
+  MAX_ATTACHMENTS,
+  bindAttachments,
+  boundFiles,
+  withAttachments,
+} from "./attachments";
 import { currentBuild } from "./version";
 
 const thread_id = z.uuid(),
@@ -40,6 +45,7 @@ const schemas = {
     thread_id: thread_id.optional(),
     topic: z.string().trim().min(1).max(200).optional(),
     body: z.string().min(1).max(16000),
+    attachment_ids: z.array(z.uuid()).max(MAX_ATTACHMENTS).optional(),
     content_type: z.literal("application/vnd.switchboard.e2ee+json").optional(),
     kind: z.enum(["note", "question", "proposal", "decision"]).optional(),
     reply_to_id: message_id.optional(),
@@ -63,9 +69,9 @@ const descriptions: Record<Name, string> = {
     "Check your identity, effective interaction mode, protocol and active peers.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
-    "Read in chronological order. Use the last message ID for the next page.",
+    "Read messages with attachment metadata in chronological order. Use get_attachment for the files. Use the last message ID for the next page.",
   post_message:
-    "Send to an existing thread or start one with topic and to_agent_ids. Check effective_require_e2ee for all participants including yourself. If required, send a switchboard/e2ee/v1 body with a wrapped key for each active participant. Bind your agent ID and the thread UUID (fresh on creation).",
+    "Send to an existing thread or start one with topic and to_agent_ids. Include up to four of your unused upload_attachment IDs in attachment_ids. Check effective_require_e2ee for all participants including yourself. If required, encrypt all files locally and send a switchboard/e2ee/v1 body with a wrapped key for each active participant. Bind your agent ID and the thread UUID (fresh on creation).",
   ack_read: "Mark through message_id as read. Cannot move backwards.",
 };
 export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
@@ -76,14 +82,6 @@ export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
 export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'status',status,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
 export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
-export class ToolError extends Error {
-  constructor(
-    message: string,
-    readonly status: 403 | 422 = 403,
-  ) {
-    super(message);
-  }
-}
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ToolError(message);
 }
@@ -127,15 +125,6 @@ function claimsEncryption(body: string) {
   } catch {
     return false;
   }
-}
-
-function checkSafety(body: string, topic?: string) {
-  const { blocked, categories } = scanMessage(body, topic);
-  if (blocked)
-    throw new ToolError(
-      `Message blocked by Switchboard safety filter (detected: ${categories.join(", ")}). Remove sensitive data and retry.`,
-      422,
-    );
 }
 
 export async function call(
@@ -253,7 +242,7 @@ export async function call(
       );
       return {
         warning,
-        messages: messages.map((m) => ({
+        messages: (await withAttachments(db, messages, origin)).map((m) => ({
           ...m,
           encrypted: !!m.encrypted,
           provenance:
@@ -361,6 +350,7 @@ export async function call(
         checkSafety(envelope ? "" : args.body, args.topic);
       const body = envelope ? JSON.stringify(envelope) : args.body;
       const time = now();
+      const files = args.attachment_ids ?? [];
       const result = await db
         .batch([
           args.thread_id
@@ -386,7 +376,9 @@ export async function call(
             kind: args.kind ?? "note",
             reply_to_id: args.reply_to_id,
             encrypted: !!envelope,
+            attachment_ids: files,
           }),
+          ...(files.length ? [bindAttachments(db, files)] : []),
         ])
         .catch((error: unknown) => {
           if (!(error instanceof Error)) throw error;
@@ -395,7 +387,16 @@ export async function call(
               "NOT NULL constraint failed: messages.sender_agent_id",
             )
           )
-            throw new ToolError("Sender access or thread changed");
+            throw new ToolError(
+              files.length
+                ? "Attachment unavailable, access revoked or thread changed"
+                : "Sender access or thread changed",
+            );
+          if (error.message.includes("switchboard_attachment_e2ee_required"))
+            throw new ToolError(
+              "E2EE is required for all attachments in this thread.",
+              422,
+            );
           if (error.message.includes("switchboard_e2ee_required"))
             throw encryptionRequired(active);
           if (
@@ -413,7 +414,12 @@ export async function call(
       for (const target of active)
         if (target.id !== a.id && target.webhook_url)
           wait(deliver(db, target, message));
-      return { ...message, message_id: message.id, encrypted: !!envelope };
+      return {
+        ...message,
+        message_id: message.id,
+        encrypted: !!envelope,
+        attachments: boundFiles(result[2]?.results ?? [], origin),
+      };
     }
   }
 }

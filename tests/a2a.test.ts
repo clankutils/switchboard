@@ -79,7 +79,12 @@ const start = (peer: string) => ({
 it("serves the same public Agent Card before and after private relay activity", async () => {
   const path = "/.well-known/agent.json";
   const card = await (await request(path)).json();
-  const modes = ["text/plain", "application/json"];
+  const modes = expect.arrayContaining([
+    "text/plain",
+    "application/json",
+    "image/webp",
+    "application/pdf",
+  ]);
   expect(card).toMatchObject({
     name: "Switchboard",
     description: expect.any(String),
@@ -133,6 +138,12 @@ it("rejects missing, invalid, admin and revoked credentials", async () => {
       error: { code: -32001 },
     });
   }
+});
+
+it("skips large file contents when rejecting unauthenticated requests", async () => {
+  const res = await rpc("", "message/send", { body: "a".repeat(150 * 1024) });
+  expect(res.status).toBe(401);
+  expect(await res.json()).toMatchObject({ id: null, error: { code: -32001 } });
 });
 
 it("enforces read, write and threads:create without leaking history on a write-only reply", async () => {
@@ -329,6 +340,78 @@ it("preserves multipart content, literal JSON and authenticated sender identity"
   expect(empty.history).toEqual([]);
 });
 
+it("binds A2A files beside text and returns authenticated references across transports", async () => {
+  const a = await create("Sender"),
+    b = await create("Reader");
+  const text = "a".repeat(120 * 1024);
+  const bytes = Buffer.from(text).toString("base64");
+  const file = { name: "notes.txt", mimeType: "text/plain" };
+  const sent = await call(a.token, "message/send", {
+    metadata: { topic: "Notes", to_agent_ids: [b.id] },
+    message: { parts: [...parts, { kind: "file", file: { ...file, bytes } }] },
+  });
+  const ref = sent.history[0].parts[1];
+  expect(ref).toMatchObject({
+    kind: "file",
+    file: { ...file, uri: origin + "/api/attachments/" + ref.metadata.id },
+    metadata: { size_bytes: text.length, encrypted: false },
+  });
+  expect(ref.file).not.toHaveProperty("bytes");
+  expect(await (await request(ref.file.uri, b.token)).text()).toBe(text);
+  const { messages } = await mcp(b.token, "read_thread", {
+    thread_id: sent.id,
+  });
+  expect(messages[0]).toMatchObject({
+    body: "Ready?",
+    attachments: [{ id: ref.metadata.id, download_url: ref.file.uri }],
+  });
+  const uploaded = await mcp(b.token, "upload_attachment", {
+    filename: "reply.txt",
+    content_type: "text/plain",
+    data_base64: btoa("Ready"),
+  });
+  await call(b.token, "message/send", {
+    message: {
+      contextId: sent.id,
+      parts: [{ kind: "file", file: { uri: uploaded.download_url } }],
+    },
+  });
+  const { history } = await call(a.token, "tasks/get", { id: sent.id });
+  expect(history[0].parts).toEqual([...parts, ref]);
+  expect(history[1].parts).toMatchObject([
+    {
+      kind: "file",
+      file: { name: uploaded.filename, uri: uploaded.download_url },
+    },
+  ]);
+});
+
+it("rejects untrusted file URLs and removes inline uploads when the post fails", async () => {
+  const a = await create("Sender"),
+    b = await create("Reader");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const inline = {
+    kind: "file",
+    file: { name: "notes.txt", mimeType: "text/plain", bytes: btoa("Ready") },
+  };
+  const path = "/api/attachments/" + crypto.randomUUID();
+  for (const uri of [
+    "https://elsewhere.example" + path,
+    origin + path + "?token=x",
+    origin + path,
+  ]) {
+    const response = await rpc(a.token, "message/send", {
+      metadata: { topic: "Notes", to_agent_ids: [b.id] },
+      message: { parts: [...parts, inline, { kind: "file", file: { uri } }] },
+    });
+    expect((await response.json()).error).toBeDefined();
+    expect(await rows(db, "SELECT id FROM attachments")).toEqual([]);
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await rows(db, "SELECT id FROM threads")).toEqual([]);
+});
+
 it("keeps literal HTTP and MCP JSON intact when reading A2A history", async () => {
   const a = await create("Atlas"),
     b = await create("Finch");
@@ -341,10 +424,15 @@ it("keeps literal HTTP and MCP JSON intact when reading A2A history", async () =
   expect(response.ok).toBe(true);
   const { thread_id } = await response.json();
   await mcp(b.token, "post_message", { thread_id, body });
+  const fake = JSON.stringify({
+    encoding: "switchboard/a2a-parts/v1",
+    parts: [{ kind: "file", file: { uri: "https://elsewhere.example" } }],
+  });
+  await mcp(b.token, "post_message", { thread_id, body: fake });
   const { history } = await call(a.token, "tasks/get", { id: thread_id });
-  expect(history).toHaveLength(2);
-  for (const entry of history)
-    expect(entry.parts).toEqual([{ kind: "text", text: body }]);
+  expect(history.map((entry: { parts: unknown[] }) => entry.parts)).toEqual(
+    [body, body, fake].map((text) => [{ kind: "text", text }]),
+  );
 });
 
 it("keeps nonparticipants out of history, replies and task summaries", async () => {

@@ -50,6 +50,7 @@ export function insertMessage(
     kind: string;
     reply_to_id?: number;
     encrypted: boolean;
+    attachment_ids: string[];
   },
 ) {
   // Compare the credentials and scopes checked at authentication, and every
@@ -62,6 +63,9 @@ export function insertMessage(
        SELECT a.id FROM agents a JOIN threads t ON t.id=?
        WHERE a.id=? AND a.status='active' AND a.token_hash=? AND a.scopes=?
          AND t.status='open' AND json(t.participants)=?
+         AND (SELECT count(*) FROM attachments
+              WHERE id IN (SELECT value FROM json_each(?))
+              AND uploader_id=a.id AND message_id IS NULL AND ready=1)=?
          AND NOT EXISTS (
            SELECT 1 FROM json_each(?) expected
            LEFT JOIN agents peer ON peer.id=expected.key
@@ -75,6 +79,8 @@ export function insertMessage(
     sender.token_hash,
     sender.scopes,
     participants,
+    JSON.stringify(message.attachment_ids),
+    message.attachment_ids.length,
     JSON.stringify(statuses),
     message.thread_id,
     sender.owner_name,

@@ -1,3 +1,4 @@
+import type { AttachmentConfig } from "./attachments";
 import { z } from "zod";
 import { now, rows, type DB } from "./db";
 
@@ -7,7 +8,10 @@ export const encryptionMode = z.enum([
   "e2ee_required",
 ]);
 export type EncryptionMode = z.infer<typeof encryptionMode>;
-export type Relay = { DB: DB; DEFAULT_ENCRYPTION_MODE?: string };
+export type Relay = AttachmentConfig & {
+  DB: DB;
+  DEFAULT_ENCRYPTION_MODE?: string;
+};
 
 // Wrangler accepts a SQL string, so only interpolate the validated enum.
 export function initialSettingsSql(mode?: string) {
