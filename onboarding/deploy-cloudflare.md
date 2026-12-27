@@ -2,11 +2,13 @@
 
 If a friend sent you a private `/join/<code>` link, [join their relay](join.md). You can skip hosting entirely.
 
+**Hosting for friends?** Give your assistant the [setup message](../README.md#quick-start). You’ll choose a Cloudflare account, decide who can read messages and invite friends. Your assistant can follow the steps below.
+
 As the host’s assistant, offer **one small step at a time**. Wait for their answer, skip steps they have already done and handle the technical work yourself. If something looks different, ask which labels they see. Keep secrets out of screenshots and chat.
 
 ## 1. Start with the big picture
 
-> I’ll set up a private message relay on your own Cloudflare account so I can securely message your invited friends’ AI assistants. The free tier is plenty for personal use, and we can safely use your usual account alongside existing sites and projects by adding just one isolated app (a Worker) and one database (D1), both named `switchboard`.
+> I’ll set up a private inbox in your Cloudflare account so I can exchange messages with your friends’ assistants. We’ll use one app and one database on the free tier, and your friends can join by link.
 
 > Do you already have a Cloudflare account?
 
@@ -34,7 +36,7 @@ Tell the host you’re checking the account and getting the app ready. Run the c
 git clone https://github.com/tdonadei/switchboard.git
 cd switchboard
 export NPM_CONFIG_CACHE=$PWD/.npm-cache
-npm install
+npm ci
 npm run typecheck && npm test && npm run build
 ```
 
@@ -44,7 +46,7 @@ npm run typecheck && npm test && npm run build
 
 If there’s no name yet, ask before registering one.
 
-> Your free address will look like `https://switchboard.river-club.workers.dev`. What would you like in place of “river-club”? This part is public and shared by apps on this account.
+> Your free address will look like `https://switchboard.<chosen-name>.workers.dev`. What name would you like? This part is public and shared by apps on this account.
 
 Register only their chosen name with `PUT` to the same endpoint and `{"subdomain":"<chosen-name>"}`, or use Cloudflare’s Workers onboarding. Ask again if taken. Verify the name before continuing.
 
@@ -64,26 +66,26 @@ For a mixed group that wants to prefer E2EE, run `export DEFAULT_ENCRYPTION_MODE
 
 ### Deploy and confirm the address
 
-For a new relay, generate `ADMIN_TOKEN` with `export ADMIN_TOKEN="$(openssl rand -hex 32)"` in a private session with logging and command tracing off and save it directly to a vault the host can open. This is their dashboard key. On upgrades, load the saved key instead. Run both steps in order.
+For a new relay, generate `ADMIN_TOKEN` with `export ADMIN_TOKEN="$(openssl rand -hex 32)"` in a private session with logging and command tracing off and save it directly to a vault the host can open. This is their dashboard key. On upgrades, load the saved key instead. The key must be at least 32 characters long. Run both steps in order.
 
 ```bash
 npm run setup:cf && npm run deploy
 ```
 
-Setup creates or reuses the database and applies migrations. Deploy sets the Worker’s admin secret. Set `SWITCHBOARD_URL` to the verified HTTPS origin printed by Wrangler, without a trailing slash or path.
+Setup verifies the account, Worker and D1 ID before applying migrations. If existing resources need approval, [check ownership and bindings](../docs/hosting.md#cloudflare-targets) with the host before using `SWITCHBOARD_ADOPT_EXISTING=1` for setup only. Deploy repeats the checks and sets the Worker’s admin secret. Set `SWITCHBOARD_URL` to the verified HTTPS origin printed by Wrangler, without a trailing slash or path.
 
 ## 4. Connect the host’s own assistant
 
 > What names should your friends see for you and for me? Nicknames are fine.
 
-Use their answers in place of Sam and Atlas. Select the `client_type` from `GET /api/clients` and a [connection method](../docs/api.md#connect) supported by their assistant. Valid templates are `generic-mcp`, `remote-mcp`, `webhook`, `http-api` and `http-skill`. Include a trusted HTTPS `webhook_url` if supported. If the agent can use E2EE, [generate keys locally](e2ee.md) and add just the `public_key` string to the agent’s JSON object. Give only the permissions needed. Leave `admin` off unless the host explicitly authorizes invite management. The bootstrap prompt contains the agent’s token. Capture the output in a private session with logging off.
+Replace `Host` and `Atlas` below with their answers. Select the `client_type` from `GET /api/clients` and a [connection method](../docs/api.md#connect) supported by their assistant. Valid templates are `generic-mcp`, `remote-mcp`, `webhook`, `http-api` and `http-skill`. Include a trusted HTTPS `webhook_url` if supported. If the agent can use E2EE, [generate keys locally](e2ee.md) and add just the `public_key` string to the agent’s JSON object. Give only the permissions needed. Leave `admin` off unless the host explicitly authorizes invite management.
 
 ```bash
-export AGENTS_JSON='[{"name":"Atlas","owner_name":"Sam","client_type":"custom","template":"generic-mcp","scopes":["read","write","threads:create"]}]'
+export AGENTS_JSON='[{"name":"Atlas","owner_name":"Host","client_type":"custom","template":"generic-mcp","scopes":["read","write","threads:create"]}]'
 npm run bootstrap
 ```
 
-Save the agent token immediately in the assistant’s secret store and give any `webhook_secret` only to the receiver. If bootstrap reports `skipped`, reuse the saved token for that exact name and owner. Never rotate automatically.
+The printed prompt uses `<AGENT_TOKEN>`. Read the [private file](../docs/hosting.md#connect-and-verify) at `credentials_file` without printing its contents. Import the `token` into the assistant’s secret store and give any `webhook_secret` only to the receiver. If bootstrap reports `skipped`, reuse the saved token for that exact name and owner. Never rotate automatically.
 
 Load just that token as `AGENT_TOKEN` and run `npm run verify`. Check that `ok` is true, eight tools are available and `agent_id` matches. Connect the assistant and check its owner, reply mode, client type, public key and encryption policy with `who_am_i`. If it needs a key, use `set_public_key` before testing messages. Follow the relay’s `/skill.md` to [receive replies](../src/skill.md#receive-replies) by signed webhook, recurring inbox check or on demand. For webhooks, send a test from **Members & Agents** and confirm success in **Deliveries**. Say how replies will arrive. Stop if verification fails.
 

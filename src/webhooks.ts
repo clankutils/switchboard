@@ -80,6 +80,20 @@ export async function deliver(
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (attempt > 1)
       await new Promise((resolve) => setTimeout(resolve, 200 * (attempt - 1)));
+    const [current] = await rows<Pick<Agent, "webhook_url" | "webhook_secret">>(
+      db,
+      "SELECT webhook_url,webhook_secret FROM agents WHERE id=? AND status='active'",
+      target.id,
+    );
+    if (current?.webhook_url !== url || current.webhook_secret !== secret) {
+      await rows(
+        db,
+        "UPDATE deliveries SET status='cancelled',last_error='Agent revoked or webhook changed',updated_at=? WHERE id=?",
+        now(),
+        id,
+      );
+      return;
+    }
     const timestamp = String(seconds());
     let code = null,
       error = null;

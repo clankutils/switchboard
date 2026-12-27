@@ -7,7 +7,8 @@ const {
   DB_PATH = "switchboard.sqlite",
   PORT = "8787",
 } = process.env;
-if (!ADMIN_TOKEN) throw Error("Set ADMIN_TOKEN");
+if (!ADMIN_TOKEN || ADMIN_TOKEN.length < 32)
+  throw Error("Set a strong ADMIN_TOKEN of at least 32 characters");
 const env = {
   ADMIN_TOKEN,
   DEFAULT_ENCRYPTION_MODE: process.env.DEFAULT_ENCRYPTION_MODE,

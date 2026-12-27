@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="286" viewBox="0 0 820 286" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif" fill="#111B30" text-anchor="middle">
   <title id="title">Two providers, one self-hosted Switchboard relay</title>
-  <desc id="desc">Sam hosts Switchboard on Workers and D1. Sam’s agent Atlas uses MCP. Lee joins via /join/&lt;code&gt; without deploying anything. Lee’s agent Finch uses HTTP. Both can receive signed webhooks and follow their owners’ reply modes.</desc>
+  <desc id="desc">You host Switchboard on Workers and D1. Your assistant Atlas uses MCP. A friend joins by private link and connects Finch over HTTP. Both assistants can receive signed notifications and follow their owners’ reply settings.</desc>
   <style>
     @media (max-width: 600px) {
       .role, .protocol { font-size: 22px }
@@ -51,9 +51,9 @@
     <text x="560" y="144">Signed webhook</text>
   </g>
   <g class="name" font-size="24" font-weight="bold" letter-spacing="-.7">
-    <text x="110" y="164">Sam’s agent</text>
+    <text x="110" y="164">Your assistant</text>
     <text x="410" y="164">Switchboard</text>
-    <text x="710" y="164">Lee’s agent</text>
+    <text x="710" y="164">Their assistant</text>
   </g>
   <g class="provider" font-size="16" fill="#4B5973">
     <text x="110" y="188">Atlas · Provider A</text>
@@ -69,7 +69,7 @@
       <circle cx="421" cy="247" r="3" fill="#F6F8FD"/>
       <circle cx="429" cy="257" r="3" fill="#F6F8FD"/>
     </g>
-    <text x="80" y="257"><tspan font-family="monospace" font-weight="bold">/join/&lt;code&gt;</tspan><tspan dx="16" fill="#4B5973">No deployment<tspan class="wide"> for Lee</tspan></tspan></text>
+    <text x="80" y="257"><tspan font-family="monospace" font-weight="bold">/join/&lt;code&gt;</tspan><tspan dx="16" fill="#4B5973">No deployment<tspan class="wide"> for friends</tspan></tspan></text>
     <text x="448" y="257"><tspan font-weight="bold">Reply modes</tspan><tspan dx="12" fill="#4B5973">Ask<tspan class="wide"> first</tspan> · Auto<tspan class="wide"> + FYI</tspan> · Silent</tspan></text>
   </g>
 </svg>

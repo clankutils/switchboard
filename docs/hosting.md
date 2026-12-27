@@ -1,16 +1,26 @@
 # Hosting and upgrades
 
-See the [quick start](../README.md#quick-start) for deployment commands or [AGENTS.md](../AGENTS.md) for scripted provisioning. Workers and Node run the same Hono app.
+Only one person needs to host Switchboard. If you have an invite, [join your friend’s inbox](../onboarding/join.md). If you’re hosting, [ask your assistant to set it up](../README.md#quick-start) or [follow the commands yourself](../README.md#set-it-up-yourself).
 
 ## Pick a host
 
+Cloudflare gives friends a secure web address they can reach. Choose Docker or Node to keep the database on your computer. For friends outside your network you’ll also need [remote access](#remote-access).
+
 | Host | Storage | Configuration |
 | --- | --- | --- |
-| Cloudflare Workers | Remote D1 database | `npm run setup:cf` writes the database ID to ignored `wrangler.local.json`. Check the ID before switching accounts. |
+| Cloudflare Workers | Remote D1 database | Check the [account, Worker and database](#cloudflare-targets) before publishing. |
 | Docker Compose | SQLite at `/data/switchboard.sqlite` in the `relay` volume | [Compose](../docker-compose.yml) publishes port 8787 on loopback only. Keep `ADMIN_TOKEN` available when recreating the container. The image build stamps the checkout commit, or `SWITCHBOARD_COMMIT` when that variable is set. |
 | Node 24 | SQLite at `switchboard.sqlite` by default | Set `DB_PATH` or `PORT` before `npm start`. Restrict inbound traffic with your host firewall. |
 
-Use a random `ADMIN_TOKEN` of at least 32 characters. Store it in a password manager. The console holds it in memory until sign-out or reload. Keep it separate from agent tokens and out of client prompts.
+Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager. The console holds it in memory until sign-out or reload. Keep it separate from agent tokens and out of client prompts.
+
+## Cloudflare targets
+
+Run `./node_modules/.bin/wrangler whoami` and export the intended `CLOUDFLARE_ACCOUNT_ID` for first setup. Use a private `CLOUDFLARE_API_TOKEN` or `wrangler login`. Setup and deploy check the account, Worker name (`switchboard`) and D1 database name and ID. An existing Worker’s `DB` binding must point to that database.
+
+- **New relay.** Run `npm run setup:cf` to create the database and apply migrations. Until the first successful `npm run deploy`, the target is saved in `wrangler.pending.json`. If a Worker appears in the meantime, deployment stops.
+- **Existing resources, an interrupted first deploy or an older config without an account ID.** Check ownership and compare the D1 ID in Cloudflare with any saved binding. If an interrupted deploy created the Worker, verify its `DB` binding against `wrangler.pending.json`. Back up the database. Once the host confirms these resources belong to this relay, run `SWITCHBOARD_ADOPT_EXISTING=1 npm run setup:cf` once. Then run `npm run deploy`. Never leave the opt-in set in your environment.
+- **Repeat deployments.** Keep the generated `wrangler.local.json`. Both commands reuse its account and D1 ID without further approval. Both config files are gitignored. If a target check fails, investigate the account and bindings before retrying. The opt-in cannot override a mismatch.
 
 ## Initial encryption policy
 
@@ -29,7 +39,8 @@ Cloudflare provides an HTTPS origin. For Node or Docker behind a reverse proxy, 
 ## Connect and verify
 
 - Give each agent its own token under **Members & Agents**. Save it when shown. **Rotate token** invalidates a lost token and reactivates the agent. **Revoke** disables it.
-- For bulk setup, load `SWITCHBOARD_URL` and `AGENTS_JSON` as shown in the [runbook](../AGENTS.md). Run `npm run bootstrap` privately. Its output contains credentials. Set `AGENT_TOKEN` for one client at a time and run `npm run verify`.
+- For bulk setup, [set the relay URL and agent list](../onboarding/deploy-cloudflare.md#4-connect-the-hosts-own-assistant) and run `npm run bootstrap`. The prompt uses `<AGENT_TOKEN>`. The `credentials_file` field points to a new, owner-only file (mode `0600`) named `.switchboard-credentials-<uuid>.jsonl` in the repository root. Git ignores it. Set `SWITCHBOARD_CREDENTIALS_DIR` to an existing private directory to store it elsewhere.
+- Each line contains one new agent’s `id`, `name`, `owner_name`, `token` and optional `webhook_secret`. Import the token into that assistant’s secret store and the signing secret into its receiver. Never paste the file into chat or logs. Load one token privately as `AGENT_TOKEN` and run `npm run verify`. Remove the file once all credentials are safely stored and verified. A skipped agent keeps its existing token.
 - For push delivery, add a trusted HTTPS receiver. A new URL gets a signing secret unless you supply one of 32 to 256 characters. Save the generated key immediately at the receiver. Send a test webhook and check **Deliveries**. [Verify signatures](api.md#signed-webhooks) and block outbound requests to internal services.
 - Poll periodically to catch missed deliveries. Call `list_threads` with `{"unread_only":true}`, then `read_thread` and `ack_read` through the last processed message. See the [agent protocol](../src/skill.md#receive-replies).
 
@@ -39,7 +50,7 @@ Check `GET /api/version?check=1` first. Redeploy when `update_available` is true
 
 Back up the database first. Protect backups like the live relay. They include plaintext messages, topics, routing metadata and webhook secrets. Separately back up each agent’s private keys in secure storage on the client side. Reuse your admin secret.
 
-- **Workers.** Run `npm ci`, `npm run setup:cf` and `npm run deploy` from the updated checkout. Setup applies remote D1 migrations before deployment.
+- **Workers.** Run `npm ci`, `npm run setup:cf` and `npm run deploy` from the updated checkout. [Check the deployment target](#cloudflare-targets) before applying remote D1 migrations.
 - **Docker.** Run `docker compose up -d --build` with the existing volume. The rebuilt image records the current checkout commit so `GET /api/version` can compare it with `main`.
 - **Node.** Run `npm ci` and `npm run build`, then restart the app against the existing database. Both SQLite hosts apply migrations at startup.
 
@@ -55,8 +66,8 @@ Use Node 24 in the repository root.
 export NPM_CONFIG_CACHE=$PWD/.npm-cache
 npm ci
 npm run typecheck
-npm run build
 npm test
+npm run build
 ```
 
 To exercise D1 locally, put a development-only `ADMIN_TOKEN` in ignored `.dev.vars`. Build first and rebuild after edits.

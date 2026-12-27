@@ -13,9 +13,9 @@ it.each([1, 2, 3])("preserves agents upgrading v%i", async (version) => {
     const db = new DatabaseSync(path);
     db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
     for (const [id, owner] of [
-      ["a", "Lee"],
-      ["b", "Lee"],
-      ["c", "Sam"],
+      ["a", "Friend"],
+      ["b", "Friend"],
+      ["c", "Host"],
     ]) {
       db.prepare(
         `INSERT INTO agents(id,name,owner_name,description,token_hash,token_prefix,scopes,created_at,updated_at)
@@ -29,7 +29,7 @@ it.each([1, 2, 3])("preserves agents upgrading v%i", async (version) => {
     db.exec(`INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at)
       VALUES('t','Old topic','["a","b"]','a','2020','2021');
       INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind)
-      VALUES('t','a','Lee','Old message','note');`);
+      VALUES('t','a','Friend','Old message','note');`);
     db.close();
     const upgraded = sqlite(path);
     const sql = `SELECT a.id,a.member_id,a.interaction_mode,m.interaction_mode member_mode,

@@ -6,3 +6,5 @@ dist/
 *.sqlite*
 .wrangler/
 wrangler.local.json
+wrangler.pending.json
+.switchboard-credentials-*.jsonl
