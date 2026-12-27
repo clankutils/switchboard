@@ -1,5 +1,6 @@
 import { getEncryptionMode } from "./settings";
 import { serve } from "@hono/node-server";
+import { diskBucket } from "./disk";
 import app from "./app";
 import { sqlite } from "./sqlite";
 const {
@@ -14,6 +15,12 @@ const env = {
   DEFAULT_ENCRYPTION_MODE: process.env.DEFAULT_ENCRYPTION_MODE,
   PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN,
   DB: sqlite(DB_PATH),
+  disk: process.env.ATTACHMENTS_DIR
+    ? diskBucket(process.env.ATTACHMENTS_DIR)
+    : undefined,
+  ATTACHMENT_MAX_BYTES: process.env.ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_QUOTA_BYTES: process.env.ATTACHMENT_QUOTA_BYTES,
+  ATTACHMENT_MAX_PER_AGENT_BYTES: process.env.ATTACHMENT_MAX_PER_AGENT_BYTES,
 };
 await getEncryptionMode(env);
 serve({

@@ -3,7 +3,9 @@ import app from "../src/app";
 import { sqlite } from "../src/sqlite";
 import { rows } from "../src/db";
 import {
+  decryptAttachment,
   decryptEnvelope,
+  encryptAttachment,
   encryptForRecipients,
   generateKeyPair,
   isE2EEEnvelope,
@@ -64,6 +66,59 @@ it.each([2, 3])(
     expect(second.ciphertext).not.toBe(sealed.ciphertext);
   },
 );
+
+it("binds binary attachments to the authenticated message, sender, thread and file order", async () => {
+  const [a, b] = await Promise.all([generateKeyPair(), generateKeyPair()]);
+  const expected = { sender_agent_id: "a", thread_id: crypto.randomUUID() };
+  const sealMessage = () =>
+    encryptForRecipients(
+      "Private file",
+      a,
+      { a: a.publicKey, b: b.publicKey },
+      expected,
+    );
+  const message = await sealMessage();
+  const bytes = new Uint8Array([0, 255, 1, 2, 128]);
+  const sealFile = () =>
+    encryptAttachment(bytes, message, a.privateKey, expected, 1);
+  const sealed = await sealFile();
+  expect(sealed).toHaveLength(bytes.length + 12 + 16);
+  expect(await sealFile()).not.toEqual(sealed);
+  const open = (file = sealed, body = message, position = 1) =>
+    decryptAttachment(
+      file,
+      JSON.stringify(body),
+      "b",
+      b.privateKey,
+      expected,
+      position,
+    );
+  expect(await open()).toEqual(bytes);
+  expect(
+    await decryptAttachment(sealed, message, "a", a.privateKey, expected, 1),
+  ).toEqual(bytes);
+  await expect(open(sealed, await sealMessage())).rejects.toThrow();
+  await expect(open(sealed, message, 0)).rejects.toThrow();
+  await expect(
+    open(sealed, { ...message, ciphertext: flip(message.ciphertext) }),
+  ).rejects.toThrow();
+  for (const index of [0, 12, sealed.length - 1]) {
+    const changed = sealed.slice();
+    changed[index] ^= 1;
+    await expect(open(changed)).rejects.toThrow();
+  }
+  for (const context of [
+    { ...expected, thread_id: crypto.randomUUID() },
+    { ...expected, sender_agent_id: "b" },
+  ]) {
+    await expect(
+      decryptAttachment(sealed, message, "b", b.privateKey, context, 1),
+    ).rejects.toThrow();
+  }
+  await expect(
+    encryptAttachment(bytes, message, b.privateKey, expected),
+  ).rejects.toThrow();
+});
 
 it("rejects wrong keys, missing recipients and tampering with the body or any wrap", async () => {
   const [a, b] = await Promise.all([generateKeyPair(), generateKeyPair()]);

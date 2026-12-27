@@ -33,7 +33,7 @@ const initialized = await fetch(new URL("/mcp", origin), {
 });
 assert.equal(initialized.status, 202);
 const { tools } = await rpc(2, "tools/list");
-assert.equal(tools.length, 8);
+assert.equal(tools.length, 10);
 assert.deepEqual(
   tools.map((t: { name: string }) => t.name),
   metadata.tools,

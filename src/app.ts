@@ -7,8 +7,8 @@ import {
   join,
   skillPath,
 } from "./invites";
-import { a2aUrls, mountA2A } from "./a2a";
-import { Hono, type Context } from "hono";
+import { a2aUrls, fileOnlyBody, mountA2A } from "./a2a";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
@@ -38,9 +38,22 @@ import {
   webhookUrl,
   registration,
   standard,
+  ToolError,
 } from "./security";
-import { call, tools, ToolError, participantList, transcript } from "./tools";
-import { currentBuild, versionPayload } from "./version";
+import {
+  call,
+  tools as relayTools,
+  participantList,
+  transcript,
+} from "./tools";
+import { mcp, tools, version } from "./mcp";
+import {
+  getAttachment,
+  maxBytes,
+  uploadAttachment,
+  withAttachments,
+} from "./attachments";
+import { versionPayload } from "./version";
 import { deliver, webhookInfo } from "./webhooks";
 import ui from "./ui.html?raw";
 import protocol from "./skill.md?raw";
@@ -61,22 +74,30 @@ export type Env = {
 const app = new Hono<Env>();
 const originOf = (c: Context<Env>) =>
   new URL(c.env?.PUBLIC_ORIGIN || c.req.url).origin;
-const version = "2025-11-25";
 const bearer = (header?: string) =>
   /^Bearer ([^\s]+)$/i.exec(header ?? "")?.[1] ?? "";
 app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   );
   const origin = c.req.header("Origin");
   if (origin && origin !== originOf(c))
     return c.json({ error: "Invalid origin" }, 403);
   await next();
 });
-app.use("*", bodyLimit({ maxSize: 128 * 1024 }));
+function requestLimit(maxSize: number) {
+  return bodyLimit({
+    maxSize,
+    onError: (c) => c.json({ error: "Request too large" }, 413),
+  });
+}
+const uploadLimit: MiddlewareHandler<Env> = (c, next) =>
+  requestLimit(Math.ceil(maxBytes(c.env) / 3) * 4 + 128 * 1024)(c, next);
 app.onError((err, c) => {
+  if (err instanceof ToolError)
+    return c.json({ error: err.message }, err.status);
   if (err instanceof z.ZodError || err instanceof SyntaxError)
     return c.json({ error: "Invalid request fields" }, 400);
   console.error(err.name);
@@ -101,6 +122,7 @@ app.get("/.well-known/switchboard.json", (c) =>
     clients_path: "/api/clients",
     version_path: "/api/version",
     directory_path: "/api/list_peers",
+    attachments_path: "/api/attachments",
     members_path: "/api/admin/members",
     invites_path: "/api/admin/invites",
     onboarding: {
@@ -112,12 +134,6 @@ app.get("/.well-known/switchboard.json", (c) =>
   }),
 );
 app.get("/mcp", (c) => c.body(null, 405));
-const rpc = z.object({
-  jsonrpc: z.literal("2.0"),
-  id: z.union([z.string(), z.number().int()]).optional(),
-  method: z.string(),
-  params: z.record(z.string(), z.unknown()).optional(),
-});
 const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   const db = c.env.DB,
     token = bearer(c.req.header("Authorization"));
@@ -146,95 +162,71 @@ const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   c.set("agent", agent);
   await next();
 };
-mountA2A(app, originOf, authenticate);
-for (const { name } of tools) {
-  if (name === "create_invite") continue;
-  app.post("/api/" + name, authenticate, async (c) => {
-    try {
-      return c.json(
-        await call(
-          c.env,
-          c.get("agent"),
-          name,
-          await c.req.json(),
-          originOf(c),
-          (p) => c.executionCtx.waitUntil(p),
-        ),
-      );
-    } catch (err) {
-      if (err instanceof ToolError)
-        return c.json({ error: err.message }, err.status);
-      throw err;
-    }
-  });
+const isAdmin = (c: Context<Env>) =>
+  c.env.ADMIN_TOKEN &&
+  equal(bearer(c.req.header("Authorization")), c.env.ADMIN_TOKEN);
+mountA2A(app, originOf, authenticate, uploadLimit);
+app.post("/mcp", authenticate, uploadLimit, (c) => mcp(c, originOf(c)));
+app.post("/api/attachments", authenticate, uploadLimit, async (c) => {
+  const multipart = /^multipart\/form-data\b/i.test(
+    c.req.header("Content-Type") ?? "",
+  );
+  const input = multipart
+    ? await c.req.formData().catch(() => {
+        throw new ToolError("Invalid multipart upload", 400);
+      })
+    : await c.req.json();
+  return c.json(
+    await uploadAttachment(c.env, c.get("agent"), input, originOf(c)),
+    201,
+  );
+});
+
+app.use("*", requestLimit(128 * 1024));
+app.get(
+  "/api/attachments/:id",
+  (c, next) => (isAdmin(c) ? next() : authenticate(c, next)),
+  async (c) => {
+    const { file, readBytes } = await getAttachment(
+      c.env,
+      isAdmin(c) ? "admin" : c.get("agent"),
+      c.req.param("id"),
+      originOf(c),
+    );
+    const filename = file.filename.replace(/[^a-zA-Z0-9_. -]/g, "_");
+    return c.body(await readBytes(), 200, {
+      "Content-Type": file.content_type,
+      "Content-Disposition": 'attachment; filename="' + filename + '"',
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "Content-Security-Policy": "sandbox",
+    });
+  },
+);
+function invoke(c: Context<Env>, name: string, input: unknown) {
+  return call(c.env, c.get("agent"), name, input, originOf(c), (p) =>
+    c.executionCtx.waitUntil(p),
+  );
 }
-app.post("/mcp", authenticate, async (c) => {
-  const requested = c.req.header("MCP-Protocol-Version");
-  if (requested && ![version, "2025-03-26", "2025-06-18"].includes(requested))
-    return c.json({ error: "Unsupported MCP version" }, 400);
-  const agent = c.get("agent");
-  let id: string | number | null = null;
-  const fail = (code: number, message: string) =>
-    c.json({ jsonrpc: "2.0", id, error: { code, message } });
-  let data;
-  try {
-    data = await c.req.json();
-  } catch {
-    return fail(-32700, "Parse error");
-  }
-  const parsed = rpc.safeParse(data);
-  if (!parsed.success) return fail(-32600, "Invalid request");
-  const { method, params = {} } = parsed.data;
-  if (parsed.data.id === undefined) return c.body(null, 202);
-  id = parsed.data.id;
-  const ok = (result: unknown) => c.json({ jsonrpc: "2.0", id, result });
-  switch (method) {
-    case "initialize":
-      return ok({
-        protocolVersion: ["2025-03-26", "2025-06-18"].includes(
-          String(params.protocolVersion),
-        )
-          ? params.protocolVersion
-          : version,
-        capabilities: { tools: {} },
-        serverInfo: { name: "switchboard", version: currentBuild().version },
-      });
-    case "ping":
-      return ok({});
-    case "tools/list":
-      return ok({ tools });
-    case "tools/call": {
-      if (
-        typeof params.name !== "string" ||
-        !tools.some((t) => t.name === params.name)
-      )
-        return fail(-32602, "Unknown tool");
-      try {
-        const result = await call(
-          c.env,
-          agent,
-          params.name,
-          params.arguments ?? {},
-          originOf(c),
-          (p) => c.executionCtx.waitUntil(p),
-        );
-        return ok({
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          structuredContent: result,
-        });
-      } catch (err) {
-        if (err instanceof z.ZodError) return fail(-32602, "Invalid arguments");
-        if (err instanceof ToolError)
-          return ok({
-            isError: true,
-            content: [{ type: "text", text: err.message }],
-          });
-        return fail(-32603, "Internal error");
-      }
-    }
-    default:
-      return fail(-32601, "Method not found");
-  }
+for (const { name } of relayTools) {
+  if (name === "create_invite") continue;
+  app.post("/api/" + name, authenticate, async (c) =>
+    c.json(await invoke(c, name, await c.req.json())),
+  );
+}
+app.post("/api/messages", authenticate, async (c) =>
+  c.json(await invoke(c, "post_message", await c.req.json())),
+);
+app.get("/api/threads/:id", authenticate, async (c) => {
+  const { after_message_id, limit } = c.req.query();
+  return c.json(
+    await invoke(c, "read_thread", {
+      thread_id: c.req.param("id"),
+      after_message_id:
+        after_message_id === undefined ? undefined : Number(after_message_id),
+      limit: limit === undefined ? undefined : Number(limit),
+    }),
+  );
 });
 app.use("/join/*", joinLimit);
 app.use("/api/join", joinLimit);
@@ -281,9 +273,6 @@ app.post("/api/join", async (c) => {
     : c.json({ error: "Invite unavailable" }, 410);
 });
 
-const isAdmin = (c: Context<Env>) =>
-  c.env.ADMIN_TOKEN &&
-  equal(bearer(c.req.header("Authorization")), c.env.ADMIN_TOKEN);
 const admin = new Hono<Env>();
 admin.use("*", async (c, next) => {
   if (!isAdmin(c)) return c.json({ error: "Invalid admin token" }, 401);
@@ -505,10 +494,14 @@ admin.get("/threads/:id", async (c) => {
     c.req.param("id"),
   );
   return c.json(
-    messages.map((m) => ({
+    (await withAttachments(c.env.DB, messages, originOf(c))).map((m) => ({
       ...m,
       encrypted: !!m.encrypted,
-      body: m.encrypted ? "[Encrypted message]" : m.body,
+      body: m.encrypted
+        ? "[Encrypted message]"
+        : m.attachments.length && m.body === fileOnlyBody
+          ? ""
+          : m.body,
     })),
   );
 });

@@ -294,12 +294,12 @@ export async function encryptForRecipients(
   };
 }
 
-export async function decryptEnvelope(
+async function openEnvelope(
   envelope: E2EEEnvelope | string,
   agentId: string,
   recipientPrivateKey: string,
   expected: E2EEContext,
-): Promise<string> {
+) {
   const parsed = parseE2EEEnvelope(
     typeof envelope === "string" ? envelope : JSON.stringify(envelope),
   );
@@ -326,7 +326,7 @@ export async function decryptEnvelope(
     { name: "AES-GCM", iv: decode(entry.iv), additionalData: wrapAAD(parsed) },
     "AES-GCM",
     false,
-    ["decrypt"],
+    agentId === parsed.sender_agent_id ? ["decrypt", "encrypt"] : ["decrypt"],
   );
   const plaintext = await crypto.subtle.decrypt(
     {
@@ -337,7 +337,91 @@ export async function decryptEnvelope(
     content,
     decode(parsed.ciphertext),
   );
+  return { parsed, content, plaintext };
+}
+
+export async function decryptEnvelope(
+  envelope: E2EEEnvelope | string,
+  agentId: string,
+  recipientPrivateKey: string,
+  expected: E2EEContext,
+): Promise<string> {
+  const { plaintext } = await openEnvelope(
+    envelope,
+    agentId,
+    recipientPrivateKey,
+    expected,
+  );
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
     plaintext,
+  );
+}
+
+// The relay assigns a message ID after upload. Bind to the authenticated
+// message ciphertext (including its tag) and file order instead.
+function attachmentAAD(message: E2EEEnvelope, position: number) {
+  if (!Number.isSafeInteger(position) || position < 0)
+    throw Error("Expected a zero-based attachment position");
+  return utf8.encode(
+    JSON.stringify([
+      "switchboard/attachment/v1",
+      message.sender_agent_id,
+      message.thread_id,
+      message.iv,
+      message.ciphertext,
+      position,
+    ]),
+  );
+}
+
+export async function encryptAttachment(
+  data: Uint8Array<ArrayBuffer>,
+  envelope: E2EEEnvelope | string,
+  senderPrivateKey: string,
+  expected: E2EEContext,
+  position = 0,
+) {
+  const { parsed, content } = await openEnvelope(
+    envelope,
+    expected.sender_agent_id,
+    senderPrivateKey,
+    expected,
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: attachmentAAD(parsed, position) },
+    content,
+    data,
+  );
+  const sealed = new Uint8Array(iv.length + ciphertext.byteLength);
+  sealed.set(iv);
+  sealed.set(new Uint8Array(ciphertext), iv.length);
+  return sealed;
+}
+
+export async function decryptAttachment(
+  sealed: Uint8Array<ArrayBuffer>,
+  envelope: E2EEEnvelope | string,
+  agentId: string,
+  recipientPrivateKey: string,
+  expected: E2EEContext,
+  position = 0,
+) {
+  const { parsed, content } = await openEnvelope(
+    envelope,
+    agentId,
+    recipientPrivateKey,
+    expected,
+  );
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: sealed.subarray(0, 12),
+        additionalData: attachmentAAD(parsed, position),
+      },
+      content,
+      sealed.subarray(12),
+    ),
   );
 }

@@ -1,14 +1,22 @@
 import type { Context, Hono, MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import {
+  MAX_ATTACHMENTS,
+  discardUploads,
+  uploadAttachment,
+  type Attachment,
+} from "./attachments";
 import type { Env } from "./app";
 import { rows } from "./db";
 import { E2EE_ENCODING } from "./e2ee";
-import { call, ToolError } from "./tools";
+import { mimeTypes } from "./files";
+import { ToolError } from "./security";
+import { call } from "./tools";
 import { currentBuild } from "./version";
 
 const cardPath = "/.well-known/agent.json";
 const transport = "/a2a";
-const modes = ["text/plain", "application/json"];
 
 export const a2aUrls = (origin: string) => ({
   a2a_url: origin + transport,
@@ -29,14 +37,14 @@ function agentCard(origin: string) {
     authentication: { schemes: ["Bearer"] },
     securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
     security: [{ bearerAuth: [] }],
-    defaultInputModes: modes,
-    defaultOutputModes: modes,
+    defaultInputModes: mimeTypes,
+    defaultOutputModes: mimeTypes,
     skills: [
       {
         id: "relay_message",
         name: "Relay a message",
         description:
-          "Use message/send to start a thread or reply to all participants.",
+          "Use message/send with text, data or file parts. Send file.bytes as base64 with name and mimeType, or file.uri from your own unused relay upload.",
         tags: ["messaging"],
       },
       {
@@ -56,16 +64,31 @@ function agentCard(origin: string) {
   };
 }
 
+const inlinePart = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("text"), text: z.string().min(1) }),
+  z.object({
+    kind: z.literal("data"),
+    data: z.record(z.string(), z.unknown()),
+  }),
+]);
+const filePart = z.object({
+  kind: z.literal("file"),
+  file: z.union([
+    z.strictObject({
+      name: z.string(),
+      mimeType: z.string(),
+      bytes: z.string(),
+    }),
+    z.strictObject({
+      uri: z.string(),
+      name: z.string().optional(),
+      mimeType: z.string().optional(),
+    }),
+  ]),
+  metadata: z.object({ encrypted: z.boolean().optional() }).optional(),
+});
 const parts = z
-  .array(
-    z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("text"), text: z.string().min(1) }),
-      z.object({
-        kind: z.literal("data"),
-        data: z.record(z.string(), z.unknown()),
-      }),
-    ]),
-  )
+  .array(z.discriminatedUnion("kind", [inlinePart, filePart]))
   .min(1);
 const threadRef = {
   contextId: z.uuid().optional(),
@@ -129,7 +152,7 @@ const getParams = z.strictObject({
 // Unmarked JSON (including an a2aParts field) is ordinary relay text.
 const encoding = "switchboard/a2a-parts/v1";
 const prefix = `{"encoding":"${encoding}",`;
-function encode(input: z.infer<typeof parts>) {
+function encode(input: z.infer<typeof inlinePart>[]) {
   const [part] = input;
   if (
     input.length === 1 &&
@@ -145,11 +168,19 @@ function encode(input: z.infer<typeof parts>) {
     return part.text;
   return JSON.stringify({ encoding, parts: input });
 }
-function decode(body: string) {
+export const fileOnlyBody = encode([]);
+
+function decode(body: string, hasFiles: boolean) {
   if (body.startsWith(prefix)) {
     try {
-      const parsed = parts.safeParse(JSON.parse(body).parts);
-      if (parsed.success && encode(parsed.data) === body) return parsed.data;
+      // Never turn peer-supplied JSON into a file URI. Only bound rows are files.
+      const parsed = z.array(inlinePart).safeParse(JSON.parse(body).parts);
+      if (
+        parsed.success &&
+        (hasFiles || parsed.data.length) &&
+        encode(parsed.data) === body
+      )
+        return parsed.data;
     } catch {
       // Plain HTTP and MCP messages may contain arbitrary text.
     }
@@ -167,6 +198,7 @@ function task(id: string, metadata = {}) {
   };
 }
 type Message = {
+  attachments: Attachment[];
   id: number;
   thread_id: string;
   body: string;
@@ -178,16 +210,31 @@ type Message = {
   member_name: string;
   owner_name: string;
 };
-function message({ id, thread_id, body, ...metadata }: Message) {
+function message({ id, thread_id, body, attachments, ...metadata }: Message) {
   return {
     kind: "message",
     messageId: String(id),
     contextId: thread_id,
     taskId: thread_id,
     role: metadata.provenance === "self" ? "user" : "agent",
-    parts: decode(body),
+    parts: [
+      ...decode(body, attachments.length > 0),
+      ...attachments.map(
+        ({ filename, content_type, download_url, ...metadata }) => ({
+          kind: "file",
+          file: { name: filename, mimeType: content_type, uri: download_url },
+          metadata,
+        }),
+      ),
+    ],
     metadata: { message_id: id, ...metadata },
   };
+}
+
+// Resolve only canonical relay upload references. Never fetch a peer's URL.
+function uploadId(uri: string, origin: string) {
+  const path = uri.startsWith(origin + "/") ? uri.slice(origin.length) : uri;
+  return z.uuid().parse(/^\/api\/attachments\/([^/]+)$/.exec(path)?.[1]);
 }
 
 async function dispatch(
@@ -259,26 +306,54 @@ async function dispatch(
     case "message/send": {
       const args = sendParams.parse(params);
       const target = destination(args);
-      const body = encode(args.message.parts);
+      const inline = args.message.parts.filter((p) => p.kind !== "file");
+      const files = args.message.parts.filter((p) => p.kind === "file");
+      if (files.length > MAX_ATTACHMENTS)
+        throw new ToolError("Too many attachments", 422);
+      const body = encode(inline);
       const multipartText = body.startsWith(prefix)
-        ? args.message.parts
-            .map((p) => (p.kind === "text" ? p.text : ""))
-            .join("\n")
+        ? inline.map((p) => (p.kind === "text" ? p.text : "")).join("\n")
         : undefined;
-      const sent = (await run(
-        "post_message",
-        {
-          ...target,
-          body,
-        },
-        multipartText,
-      )) as { id: number; thread_id: string; encrypted: boolean };
+      const staged: string[] = [];
+      let sent;
+      try {
+        const attachment_ids: string[] = [];
+        for (const { file, metadata } of files) {
+          if ("uri" in file) {
+            attachment_ids.push(uploadId(file.uri, origin));
+          } else {
+            const uploaded = await uploadAttachment(
+              c.env,
+              agent,
+              {
+                filename: file.name,
+                content_type: file.mimeType,
+                data_base64: file.bytes,
+                encrypted: metadata?.encrypted,
+              },
+              origin,
+            );
+            staged.push(uploaded.id);
+            attachment_ids.push(uploaded.id);
+          }
+        }
+        sent = (await run(
+          "post_message",
+          {
+            ...target,
+            body,
+            attachment_ids,
+          },
+          multipartText,
+        )) as Pick<Message, "id" | "thread_id" | "encrypted" | "attachments">;
+      } catch (err) {
+        await discardUploads(c.env, staged);
+        throw err;
+      }
       // Sending requires write only. Never fetch prior messages on this path.
       const own = message({
-        id: sent.id,
-        thread_id: sent.thread_id,
+        ...sent,
         body,
-        encrypted: sent.encrypted,
         provenance: "self",
         sender_agent_id: agent.id,
         sender_agent_name: agent.name,
@@ -307,6 +382,7 @@ export function mountA2A(
   app: Hono<Env>,
   originOf: (c: Context<Env>) => string,
   authenticate: MiddlewareHandler<Env>,
+  uploadLimit: MiddlewareHandler<Env>,
 ) {
   for (const path of [cardPath, "/.well-known/agent-card.json"])
     app.get(path, (c) => c.json(agentCard(originOf(c))));
@@ -316,12 +392,20 @@ export function mountA2A(
     async (c, next) => {
       const denied = await authenticate(c, next);
       if (!denied) return;
-      const data = await c.req.json().catch(() => null);
+      // Retain small request IDs without parsing a denied file upload.
+      let data = null;
+      await bodyLimit({ maxSize: 128 * 1024, onError: () => denied })(
+        c,
+        async () => {
+          data = await c.req.json().catch(() => null);
+        },
+      );
       const { error: reason } = await denied.json();
       return denied.status === 429
         ? c.json(error(data, -32029, reason), 429)
         : c.json(error(data, -32001, reason), 401);
     },
+    uploadLimit,
     async (c) => {
       let data;
       try {
@@ -341,10 +425,10 @@ export function mountA2A(
         return c.json({ jsonrpc: "2.0", id, result });
       } catch (err) {
         if (id === undefined) return c.body(null, 202);
-        if (err instanceof z.ZodError)
+        if (err instanceof z.ZodError || err instanceof SyntaxError)
           return c.json(error(data, -32602, "Invalid params"));
         if (err instanceof ToolError) {
-          if (err.status === 422)
+          if (err.status === 422 || err.status === 413)
             return c.json(error(data, -32602, err.message), err.status);
           if (
             err.message.startsWith("Missing scope:") ||

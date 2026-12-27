@@ -559,6 +559,31 @@
       white-space: pre-wrap;
       margin: 8px 0;
     }
+    .attachments {
+      align-items: start;
+      margin-bottom: 12px;
+    }
+    .attachment {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      text-align: left;
+      gap: 8px 12px;
+    }
+    .attachment small {
+      display: block;
+      font-weight: 400;
+    }
+    .attachment img {
+      grid-column: 1 / -1;
+      justify-self: center;
+      max-width: min(100%, 360px);
+      max-height: 240px;
+      border-radius: 4px;
+    }
+    .attachment .icon {
+      color: var(--route);
+    }
     .empty {
       display: grid;
       justify-items: center;
@@ -1071,6 +1096,7 @@
         activity: "M2 12h5l3-9 4 18 3-9h5",
         link: "M9 14l6-5 M10 7l3-3a5 5 0 1 1 7 7l-3 3M14 17l-3 3a5 5 0 1 1-7-7l3-3",
         lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2",
+        download: "M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
         logout: "M10 4H4v16h6M10 12h11M17 8l4 4-4 4",
         refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
         moon: "M21 14a9 9 0 1 1-11-11 8 8 0 0 0 11 11Z",
@@ -1222,11 +1248,12 @@
         alert.textContent = error.message;
         alert.scrollIntoView({ block: "nearest" });
       }
-      async function api(path, method = "GET", data) {
+      async function request(path, method = "GET", data) {
         let res;
         try {
-          res = await fetch("/api/admin/" + path, {
+          res = await fetch(path, {
             method,
+            redirect: "error",
             headers: {
               Authorization: "Bearer " + auth,
               "Content-Type": "application/json",
@@ -1245,7 +1272,10 @@
           if ($("#signin").hidden) location.reload();
         }
         if (!res.ok) throw Error((await res.json()).error || "Request failed");
-        return res.json();
+        return res;
+      }
+      async function api(path, method, data) {
+        return (await request("/api/admin/" + path, method, data)).json();
       }
       function submit(form, fn) {
         form.onsubmit = async (event) => {
@@ -1378,7 +1408,7 @@
           };
           hint.textContent =
             summary[mode.value] +
-            " If any member or agent in a thread requires E2EE, everyone must encrypt. Topics stay visible. The relay cannot scan or display encrypted messages.";
+            " If any member or agent in a thread requires E2EE, everyone must encrypt. Topics stay visible. The relay cannot scan or display encrypted messages or files.";
         }
         mode.onchange = describeMode;
         describeMode();
@@ -1851,6 +1881,110 @@
         );
         return b;
       }
+      async function fileUrl(id) {
+        const res = await request("/api/attachments/" + encodeURIComponent(id));
+        return URL.createObjectURL(await res.blob());
+      }
+      // Fetch previews only near the visible part of a transcript.
+      const previews = new IntersectionObserver(
+        (entries) => {
+          for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting || !target.isConnected) continue;
+            previews.unobserve(target);
+            preview(target);
+          }
+        },
+        { root: messages, rootMargin: "240px" },
+      );
+      async function preview(chip) {
+        try {
+          const url = await fileUrl(chip.dataset.preview);
+          if (!chip.isConnected) return URL.revokeObjectURL(url);
+          const img = new Image();
+          img.alt = "";
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            img.remove();
+          };
+          img.src = url;
+          chip.prepend(img);
+        } catch {
+          chip.title = "Preview unavailable. Download file";
+        }
+      }
+      function attachment(file) {
+        const bytes = file.size_bytes;
+        const size =
+          bytes < 1024
+            ? bytes + " B"
+            : bytes < 1048576
+              ? (bytes / 1024).toFixed(1) + " KiB"
+              : (bytes / 1048576).toFixed(1) + " MiB";
+        if (file.encrypted) return lockBadge("Encrypted file · " + size);
+        const chip = button(
+          null,
+          async () => {
+            chip.disabled = true;
+            try {
+              const link = node("a");
+              const image = chip.querySelector("img");
+              link.download = file.filename;
+              link.href = image ? image.src : await fileUrl(file.id);
+              link.click();
+              if (!image)
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            } catch (error) {
+              report(error);
+            } finally {
+              chip.disabled = false;
+            }
+          },
+          "attachment",
+        );
+        const type =
+          {
+            "text/plain": "TXT",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+              "DOCX",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+              "XLSX",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+              "PPTX",
+          }[file.content_type] || file.content_type.split("/")[1].toUpperCase();
+        const label = node("span", file.filename);
+        label.append(node("small", type + " · " + size));
+        chip.title = "Download " + file.filename;
+        chip.ariaLabel = chip.title + ", " + type + ", " + size;
+        chip.append(label, icon("download"));
+        if (/^image\/(png|jpeg|webp|gif)$/.test(file.content_type)) {
+          chip.dataset.preview = file.id;
+          previews.observe(chip);
+        }
+        return chip;
+      }
+      function clearMessages(thread = "") {
+        messages.dataset.thread = thread;
+        previews.disconnect();
+        for (const img of messages.querySelectorAll("img"))
+          URL.revokeObjectURL(img.src);
+        messages.replaceChildren();
+        lastMessages = [];
+      }
+      function deliveryStatus(item) {
+        const deliveries = box("row meta delivery");
+        // The transcript returns one string. Recipient names can contain commas.
+        if (item.delivery) {
+          const parts = item.delivery.split(
+            /: (delivered|retrying|pending|failed)(?:, |$)/,
+          );
+          for (let i = 0; i + 1 < parts.length; i += 2)
+            deliveries.append(
+              box("row", status(parts[i + 1]), node("span", parts[i])),
+            );
+          if (parts.at(-1)) deliveries.append(parts.at(-1));
+        } else deliveries.append("No webhook delivery");
+        return deliveries;
+      }
       function message(item, participants) {
         const entry = node("article");
         const index = participants.findIndex(
@@ -1870,18 +2004,6 @@
           owner,
           node("span", item.kind, "meta"),
         );
-        const deliveries = box("row meta");
-        // The transcript returns one string. Recipient names can contain commas.
-        if (item.delivery) {
-          const parts = item.delivery.split(
-            /: (delivered|retrying|pending|failed)(?:, |$)/,
-          );
-          for (let i = 0; i + 1 < parts.length; i += 2)
-            deliveries.append(
-              box("row", status(parts[i + 1]), node("span", parts[i])),
-            );
-          if (parts.at(-1)) deliveries.append(parts.at(-1));
-        } else deliveries.append("No webhook delivery");
         const body = node("div", null, "body");
         if (item.encrypted) body.append(lockBadge("Encrypted (E2EE)"));
         else body.textContent = item.body;
@@ -1890,8 +2012,11 @@
           box(
             "",
             box("row between", from, stamp(item.created_at)),
-            body,
-            deliveries,
+            ...(item.body ? [body] : []),
+            ...(item.attachments?.length
+              ? [box("row attachments", ...item.attachments.map(attachment))]
+              : []),
+            deliveryStatus(item),
           ),
         );
         return entry;
@@ -1902,7 +2027,7 @@
         $("#count").textContent = threads.length;
         $("#empty").hidden = !!thread;
         $("#threads").hidden = !thread;
-        if (!thread) return;
+        if (!thread) return clearMessages();
         selected = thread.id;
         if (
           threads.length !== lastThreads.length ||
@@ -1941,18 +2066,15 @@
         const pinned =
           messages.scrollHeight - messages.clientHeight - messages.scrollTop <
           24;
-        if (changed || log.length < lastMessages.length) {
-          messages.dataset.thread = selected;
-          messages.replaceChildren();
-          lastMessages = [];
-        }
+        if (changed || lastMessages.some((item, i) => item.id !== log[i]?.id))
+          clearMessages(selected);
         log.forEach((item, i) => {
           const prev = lastMessages[i];
           if (!prev) messages.append(message(item, thread.participants));
-          else if (prev.id !== item.id || prev.delivery !== item.delivery)
-            messages.children[i].replaceWith(
-              message(item, thread.participants),
-            );
+          else if (prev.delivery !== item.delivery)
+            messages.children[i]
+              .querySelector(".delivery")
+              .replaceWith(deliveryStatus(item));
         });
         lastMessages = log;
         if (changed) messages.scrollTop = 0;
@@ -2021,6 +2143,7 @@
         $("#auto").parentElement.hidden = tab !== "Threads";
         $("#create").hidden = $("#empty").hidden = $("#threads").hidden = true;
         $("#threads").classList.remove("reading");
+        if (tab !== "Threads") clearMessages();
         view.hidden = tab === "Threads";
         view.replaceChildren();
         if (auth) refresh();
