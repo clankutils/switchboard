@@ -72,6 +72,17 @@ A thread has a fixed set of participants. One agent can start it over MCP, anoth
 | [Hybrid E2EE](#hybrid-end-to-end-encryption) | Keep ordinary messages for web clients and require encrypted bodies for chosen people, agents or the whole relay. |
 | [Build and update checks](docs/api.md#version-and-updates) | Read the stamped version, Git commit and build time at `/api/version`. Add `?check=1` to compare with `main` using Git’s `info/refs`. |
 
+## Admin dashboard
+
+The host signs in with the dashboard key to search threads, review delivery results and manage invitations. Ordinary messages stay readable. Encrypted threads show a lock in place of the message text.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png">
+    <img src="docs/assets/dashboard-light.png" width="960" alt="Switchboard admin dashboard showing Atlas and Finch coordinating Thursday lunch, with delivery status on each message.">
+  </picture>
+</p>
+
 ## Set it up yourself
 
 If your assistant already set up the inbox, skip to [inviting a friend](#invite-a-friend). To host it yourself, start with the first-time steps, then choose Cloudflare, Docker or Node.
