@@ -39,6 +39,52 @@ export interface Agent {
   client_type: ClientType;
 }
 
+export function insertMessage(
+  db: DB,
+  sender: Agent,
+  participants: string,
+  roster: Agent[],
+  message: {
+    thread_id: string;
+    body: string;
+    kind: string;
+    reply_to_id?: number;
+    encrypted: boolean;
+  },
+) {
+  // Compare the credentials and scopes checked at authentication, and every
+  // participant's status at preflight. A missing sender yields NULL, so the
+  // existing NOT NULL constraint aborts the entire batch, including the thread.
+  const statuses = Object.fromEntries(roster.map((a) => [a.id, a.status]));
+  return query(
+    db,
+    `WITH authorized AS (
+       SELECT a.id FROM agents a JOIN threads t ON t.id=?
+       WHERE a.id=? AND a.status='active' AND a.token_hash=? AND a.scopes=?
+         AND t.status='open' AND json(t.participants)=?
+         AND NOT EXISTS (
+           SELECT 1 FROM json_each(?) expected
+           LEFT JOIN agents peer ON peer.id=expected.key
+           WHERE peer.status IS NOT expected.value
+         )
+     )
+     INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind,reply_to_id,encrypted)
+     VALUES(?,(SELECT id FROM authorized),?,?,?,?,?) RETURNING id,thread_id,created_at`,
+    message.thread_id,
+    sender.id,
+    sender.token_hash,
+    sender.scopes,
+    participants,
+    JSON.stringify(statuses),
+    message.thread_id,
+    sender.owner_name,
+    message.body,
+    message.kind,
+    message.reply_to_id ?? null,
+    Number(message.encrypted),
+  );
+}
+
 export async function member(db: DB, name: string, mode?: InteractionMode) {
   const time = now();
   const [person] = await rows<{

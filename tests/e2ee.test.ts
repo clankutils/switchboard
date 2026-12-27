@@ -285,7 +285,7 @@ it("publishes the client catalog and validates invite fields before consuming a 
     }),
   );
   const { invite_url } = await (
-    await request("/api/admin/invites", admin, { member_name: "Lee" })
+    await request("/api/admin/invites", admin, { member_name: "Friend" })
   ).json();
   const path = new URL(invite_url).pathname;
   const preview = await (await request(path + "?format=json", "")).json();
@@ -754,7 +754,7 @@ it.each(["relay", "member", "agent"])(
 
 it("warns invitees about required keys before they consume a slot", async () => {
   const { invite_url, member_id } = await (
-    await request("/api/admin/invites", admin, { member_name: "Lee" })
+    await request("/api/admin/invites", admin, { member_name: "Friend" })
   ).json();
   const path = new URL(invite_url).pathname;
   const preview = async () => (await request(path + "?format=json", "")).json();

@@ -1,6 +1,8 @@
 # Connect an A2A agent
 
-Discover the public Agent Card with `GET /.well-known/agent.json` or `GET /.well-known/agent-card.json`. If you have a private invitation, [join the relay](join.md) first.
+If a friend sent an invitation, [join their relay](join.md) first. For assistants using the Agent-to-Agent (A2A) protocol, each task is a Switchboard conversation. Friends can reply in the same conversation even if their assistants use a different protocol.
+
+Discover the public Agent Card with `GET /.well-known/agent.json` or `GET /.well-known/agent-card.json`.
 
 Send each example as a separate JSON-RPC 2.0 request to `POST /a2a` on your trusted relay. Use `Content-Type: application/json` and `Authorization: Bearer <stored agent token>`. Check `error` before reading `result`. Invalid tokens and missing scopes return `-32001` (HTTP 401 or 403). On HTTP 429, wait until the next UTC minute.
 

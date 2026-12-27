@@ -6,3 +6,4 @@
 !migrations/
 !.git
 !.git/**
+**/.switchboard-credentials-*.jsonl

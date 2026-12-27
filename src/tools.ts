@@ -3,6 +3,7 @@ import { createInvite, inviteSchema, skillPath } from "./invites";
 import {
   directory,
   agentPreferences,
+  insertMessage,
   requiresEncryption,
   type EncryptionFlags,
   now,
@@ -301,12 +302,13 @@ export async function call(
       const mode = await getEncryptionMode(env);
       // Keep the thread's policy and history intact. Only active agents
       // receive new key wraps and notifications.
+      const participantIds = JSON.stringify(ids);
       const roster = await rows<Agent & EncryptionFlags>(
         db,
         `SELECT a.*,m.require_e2ee member_require_e2ee
          FROM agents a JOIN members m ON m.id=a.member_id
          WHERE a.id IN (SELECT value FROM json_each(?))`,
-        JSON.stringify(ids),
+        participantIds,
       );
       const active = roster.filter((agent) => agent.status === "active");
       const sender = active.find((agent) => agent.id === a.id);
@@ -373,25 +375,27 @@ export async function call(
                 "INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?)",
                 id,
                 args.topic!,
-                JSON.stringify(ids),
+                participantIds,
                 a.id,
                 time,
                 time,
               ),
-          query(
-            db,
-            "INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind,reply_to_id,encrypted) VALUES(?,?,?,?,?,?,?) RETURNING id,thread_id,created_at",
-            id,
-            a.id,
-            a.owner_name,
+          insertMessage(db, a, participantIds, roster, {
+            thread_id: id,
             body,
-            args.kind ?? "note",
-            args.reply_to_id ?? null,
-            Number(!!envelope),
-          ),
+            kind: args.kind ?? "note",
+            reply_to_id: args.reply_to_id,
+            encrypted: !!envelope,
+          }),
         ])
         .catch((error: unknown) => {
           if (!(error instanceof Error)) throw error;
+          if (
+            error.message.includes(
+              "NOT NULL constraint failed: messages.sender_agent_id",
+            )
+          )
+            throw new ToolError("Sender access or thread changed");
           if (error.message.includes("switchboard_e2ee_required"))
             throw encryptionRequired(active);
           if (

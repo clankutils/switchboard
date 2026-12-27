@@ -6,7 +6,13 @@ import app from "../src/app";
 import { sqlite } from "../src/sqlite";
 import { rows } from "../src/db";
 import { digest } from "../src/security";
-import { sign, signHeader, verifySignature, verifyWebhook } from "../src/webhooks";
+import {
+  deliver,
+  sign,
+  signHeader,
+  verifySignature,
+  verifyWebhook,
+} from "../src/webhooks";
 
 const admin = "admin-test";
 const skill_url = "http://localhost/skill.md";
@@ -16,6 +22,7 @@ beforeEach(() => {
   jobs = [];
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -236,6 +243,60 @@ it("enforces scopes and participant boundaries", async () => {
       true,
     );
 });
+it.each([
+  ["create", "UPDATE agents SET status='revoked' WHERE name='Sender'"],
+  ["create", `UPDATE agents SET scopes='["write"]' WHERE name='Sender'`],
+  ["create", "UPDATE agents SET status='revoked' WHERE name='Peer'"],
+  ["reply", "UPDATE agents SET token_hash='rotated' WHERE name='Sender'"],
+  ["reply", `UPDATE agents SET scopes='["read"]' WHERE name='Sender'`],
+  ["reply", "UPDATE agents SET status='revoked' WHERE name='Peer'"],
+  ["reply", "UPDATE agents SET status='active' WHERE name='Former'"],
+  [
+    "reply",
+    `UPDATE agents SET status=CASE name WHEN 'Former' THEN 'active' ELSE 'revoked' END
+     WHERE name IN ('Former','Peer')`,
+  ],
+  ["reply", "UPDATE threads SET status='closed'"],
+  ["reply", "UPDATE threads SET participants=json_remove(participants,'$[1]')"],
+])("rolls back a stale %s after %s", async (operation, change) => {
+  const sender = await create("Sender"),
+    peer = await create("Peer"),
+    former = await create("Former"),
+    observer = await create("Observer");
+  const start = { topic: "Plans", to_agent_ids: [peer.id, observer.id] };
+  const { thread_id } = await call(sender.token, "post_message", {
+    ...start,
+    to_agent_ids: [...start.to_agent_ids, former.id],
+    body: "Before",
+  });
+  await api("agents/" + former.id + "/revoke", "POST");
+  await api("agents/" + observer.id, "PATCH", { webhook_url });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  await rows(db, "UPDATE threads SET updated_at='2000'");
+  const batch = db.batch.bind(db);
+  vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+    await rows(db, change);
+    return batch(statements);
+  });
+  const response = await send("/api/post_message", sender.token, "POST", {
+    ...(operation === "create" ? start : { thread_id }),
+    body: "Stale",
+  });
+  expect(db.batch).toHaveBeenCalledOnce();
+  expect(response.status).toBe(403);
+  expect(await rows(db, "SELECT id,updated_at FROM threads")).toEqual([
+    { id: thread_id, updated_at: "2000" },
+  ]);
+  expect(await rows(db, "SELECT body FROM messages")).toEqual([
+    { body: "Before" },
+  ]);
+  expect(jobs).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await api("deliveries")).toEqual([]);
+});
 it("paginates tied timestamps, preserves provenance and never regresses cursors", async () => {
   const a = await create("A"),
     b = await create("B");
@@ -415,6 +476,51 @@ it("dispatches asynchronously with a timeout and two retries, logging success", 
     );
   }
 });
+it("cancels a queued webhook before the first attempt if revoked", async () => {
+  const agent = await create("Finch", { webhook_url });
+  await api("agents/" + agent.id + "/revoke", "POST");
+  vi.stubGlobal("fetch", vi.fn());
+  await deliver(db, { ...agent, webhook_url });
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await api("deliveries"))[0]).toMatchObject({
+    status: "cancelled",
+    attempts: 0,
+  });
+});
+it.each([
+  ["revocation", 1],
+  ["URL change", 1],
+  ["secret rotation", 2],
+] as const)(
+  "cancels retries after %s during backoff",
+  async (change, attempts) => {
+    vi.useFakeTimers();
+    const agent = await create("Finch", { webhook_url });
+    const path = "agents/" + agent.id;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 })),
+    );
+    await api(path + "/test-webhook", "POST");
+    await vi.advanceTimersByTimeAsync(attempts === 1 ? 100 : 300);
+    expect(fetch).toHaveBeenCalledTimes(attempts);
+    if (change === "revocation") await api(path + "/revoke", "POST");
+    else if (change === "URL change")
+      await api(path, "PATCH", {
+        webhook_url: webhook_url + "/new",
+        webhook_secret: agent.webhook_secret,
+      });
+    else await api(path, "PATCH", { webhook_secret: crypto.randomUUID() });
+    await vi.runAllTimersAsync();
+    await Promise.all(jobs);
+    expect(fetch).toHaveBeenCalledTimes(attempts);
+    expect((await api("deliveries"))[0]).toMatchObject({
+      status: "cancelled",
+      attempts,
+      status_code: 503,
+    });
+  },
+);
 it("logs final errors", async () => {
   const a = await create("A", { webhook_url });
   vi.stubGlobal(
@@ -453,27 +559,26 @@ it("does not follow webhook redirects and marks 3xx deliveries failed", async ()
     last_error: "HTTP 302",
   });
 });
-it("keeps UI and documentation free of em dashes", async () => {
+it("keeps source, UI and documentation free of em dashes", async () => {
   const html = await (await send("/", "")).text();
   expect(html).toContain("Sign in");
   expect(html).not.toContain("\u2014");
   for (const path of [
     "README.md",
     "AGENTS.md",
-    "src/skill.md",
-    "src/ui.html",
-    "src/join.html",
-    ...["onboarding", "docs"].flatMap((dir) =>
-      readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((file) => file.isFile())
-        .map((file) => join(file.parentPath, file.name)),
+    "SECURITY.md",
+    ...["src", "scripts", "tests", "migrations", "onboarding", "docs"].flatMap(
+      (dir) =>
+        readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((file) => file.isFile())
+          .map((file) => join(file.parentPath, file.name)),
     ),
   ])
     expect(readFileSync(path, "utf8"), path).not.toContain("\u2014");
 });
 
 const issue = (fields = {}) =>
-  api("invites", "POST", { member_name: "Lee", ...fields });
+  api("invites", "POST", { member_name: "Friend", ...fields });
 const codeOf = (invite: { invite_url: string }) =>
   new URL(invite.invite_url).pathname.slice(6);
 const redeem = (invite: { invite_url: string }, fields = {}) =>
@@ -487,7 +592,7 @@ it("limits invitation management to administrators and stores only a digest", as
   const a = await create("Host", { scopes: ["admin"] }),
     b = await create("Guest");
   const path = "/api/admin/invites",
-    args = { member_name: "Lee" };
+    args = { member_name: "Friend" };
   expect((await call(b.token, "create_invite", args)).isError).toBe(true);
   for (const [method, url] of [
     ["GET", path],
@@ -519,7 +624,7 @@ it("limits invitation management to administrators and stores only a digest", as
   const invite = await call(a.token, "create_invite", args);
   expect(invite).toMatchObject({
     max_agents: 1,
-    member_name: "Lee",
+    member_name: "Friend",
     interaction_mode: "confirm_before_reply",
     scopes: ["read", "write", "threads:create"],
   });
@@ -636,7 +741,7 @@ it("registers multiple agents for one person and returns ownership in both trans
     member_interaction_mode: "confirm_before_reply",
     agent_interaction_mode: null,
     member_id: i.member_id,
-    member_name: "Lee",
+    member_name: "Friend",
     scopes: i.scopes,
     directory: { peers: [{ member_id: host.member_id }] },
   });
@@ -660,8 +765,8 @@ it("registers multiple agents for one person and returns ownership in both trans
   const { thread_id } = await start(second.token, host.id);
   const ownership = {
     member_id: i.member_id,
-    member_name: "Lee",
-    owner_name: "Lee",
+    member_name: "Friend",
+    owner_name: "Friend",
   };
   expect(
     (await call(host.token, "list_threads")).threads[0].participants,
@@ -676,11 +781,11 @@ it("registers multiple agents for one person and returns ownership in both trans
 
 it("inherits the member mode until an agent overrides it and restores inheritance on null", async () => {
   const host = await create("Atlas", {
-    owner_name: "Lee",
+    owner_name: "Friend",
     scopes: ["admin", "read"],
   });
   const invite = await call(host.token, "create_invite", {
-    member_name: "Lee",
+    member_name: "Friend",
     interaction_mode: "auto_with_fyi",
   });
   const joined = await (await redeem(invite)).json();
