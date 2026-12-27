@@ -20,6 +20,7 @@ const env = {
     : undefined,
   ATTACHMENT_MAX_BYTES: process.env.ATTACHMENT_MAX_BYTES,
   ATTACHMENT_QUOTA_BYTES: process.env.ATTACHMENT_QUOTA_BYTES,
+  ATTACHMENT_MAX_PER_AGENT_BYTES: process.env.ATTACHMENT_MAX_PER_AGENT_BYTES,
 };
 await getEncryptionMode(env);
 serve({

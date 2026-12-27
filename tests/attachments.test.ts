@@ -431,6 +431,46 @@ it("applies DLP to filenames and textual files without scanning binary payloads"
     });
 });
 
+it("scans decoded JSON keys, values and assignments, with a raw fallback", async () => {
+  const { token } = await create("Sender");
+  const send = (text: string) =>
+    request("/api/attachments", token, {
+      filename: "notes.json",
+      content_type: "application/json",
+      data_base64: btoa(text),
+    });
+  for (const text of [
+    String.raw`{"items":[{"note":"pass\u0077ord=example"}]}`,
+    String.raw`{"pass\u0077ord=example":null}`,
+    String.raw`{"pass\u0077ord":"example"}`,
+    '{"password":"example",',
+  ]) {
+    expect((await send(text)).status).toBe(422);
+  }
+  expect((await send(String.raw`{"title":"caf\u00e9"}`)).status).toBe(201);
+  expect((await send('{"unfinished":')).status).toBe(201);
+});
+
+it("reserves per-agent space atomically without consuming another agent's quota", async () => {
+  env.ATTACHMENT_MAX_PER_AGENT_BYTES = "8192";
+  const a = await create("Sender"),
+    b = await create("Peer");
+  const file = await upload(a.token);
+  expect((await post(a.token, b.id, [file.id])).status).toBe(200);
+  const race = await Promise.all(
+    [1, 2].map(() => request("/api/attachments", a.token, pdf)),
+  );
+  expect(race.map((r) => r.status).sort()).toEqual([201, 413]);
+  await upload(b.token);
+  await rows(
+    env.DB,
+    "UPDATE attachments SET created_at='2000' WHERE uploader_id=?",
+    a.id,
+  );
+  await upload(a.token);
+  expect((await request("/api/attachments", a.token, pdf)).status).toBe(413);
+});
+
 it("enforces byte limits and a shared quota, reclaiming only unused uploads", async () => {
   const a = await create("Sender"),
     b = await create("Reader");

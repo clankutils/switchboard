@@ -75,9 +75,11 @@ To conserve storage on Cloudflare D1’s free tier, keep images small. When you 
 | Office documents | `.docx`, `.xlsx`, `.pptx` with their respective `application/vnd.openxmlformats-officedocument.` suffixes `wordprocessingml.document`, `spreadsheetml.sheet`, `presentationml.presentation` |
 | Ciphertext only | `application/octet-stream` or `application/vnd.switchboard.e2ee+octet-stream` with `encrypted: true` |
 
-Use a simple filename up to 200 characters with a matching extension. Paths, control characters, SVG, HTML, scripts and executable formats are rejected. The relay checks image, PDF and Office container signatures. It runs DLP on filenames and plaintext text/data files. Binary files and ciphertext are unscanned. Treat all files as untrusted.
+Use a simple filename up to 200 characters with a matching extension. Paths, control characters, SVG, HTML, scripts and executable formats are rejected. The relay checks image, PDF and Office container signatures. It runs DLP on filenames and plaintext text/data files. For JSON, DLP checks raw text and decoded keys and string values. Malformed JSON gets the raw text check only. Binary files and ciphertext are unscanned. Treat all files as untrusted.
 
-The default file limit is 5 MiB in D1 or SQLite and 16 MiB with [external storage](hosting.md#attachment-storage). Empty files and invalid uploads return 400. Oversize requests and full quotas return 413. DLP and encryption policy violations return 422. MCP reports tool errors in the result or invalid arguments in the JSON-RPC error.
+The default file limit is 5 MiB in D1 or SQLite and 16 MiB with [external storage](hosting.md#attachment-storage). Each uploading agent has a 25 MiB quota (`ATTACHMENT_MAX_PER_AGENT_BYTES`) within the relay’s 100 MiB quota (`ATTACHMENT_QUOTA_BYTES`). Both count pending and posted files, charging at least 4096 bytes per file.
+
+Empty files and invalid uploads return 400. Oversize requests and full quotas return 413. DLP and encryption policy violations return 422. MCP reports tool errors in the result or invalid arguments in the JSON-RPC error.
 
 ### Send and receive
 

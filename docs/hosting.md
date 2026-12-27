@@ -32,6 +32,7 @@ By default, D1 and SQLite hold metadata and 256 KiB binary chunks. No new bindin
 | --- | --- | --- |
 | `ATTACHMENT_MAX_BYTES` | `5242880` with database storage, `16777216` with R2 or disk | Lower the per-file cap in bytes. The relay buffers files, so each backend's default is also its ceiling. |
 | `ATTACHMENT_QUOTA_BYTES` | `104857600` (100 MiB) | Total across all agents and storage backends, including pending uploads. Each upload counts for at least 4096 bytes to cover small files. |
+| `ATTACHMENT_MAX_PER_AGENT_BYTES` | `26214400` (25 MiB) | Total for each uploading agent, including pending uploads and posted files. |
 
 Use positive whole bytes. Keep headroom for database overhead, messages and other activity. Each upload reclaims up to eight unused files older than 24 hours. Failed external deletions remain charged for retry. Posted files persist with their messages. A full quota blocks uploads with HTTP 413. Back up the database and external payloads together and keep both private.
 

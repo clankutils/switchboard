@@ -2012,7 +2012,7 @@
           box(
             "",
             box("row between", from, stamp(item.created_at)),
-            body,
+            ...(item.body ? [body] : []),
             ...(item.attachments?.length
               ? [box("row attachments", ...item.attachments.map(attachment))]
               : []),

@@ -84,6 +84,35 @@ async function parseUpload(input: unknown, max: number) {
   return { ...info, bytes };
 }
 
+function checkJsonStrings(text: string) {
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    // Malformed input has already passed the raw text scan.
+    return;
+  }
+  const pending = [root];
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === "string") checkSafety(value);
+    if (Array.isArray(value)) {
+      for (const child of value) pending.push(child);
+    } else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        // Keep the assignment intact for credential labels in escaped keys.
+        checkSafety(
+          key,
+          typeof child === "object"
+            ? undefined
+            : `${key}:${JSON.stringify(child)}`,
+        );
+        pending.push(child);
+      }
+    }
+  }
+}
+
 export async function validateUpload(input: unknown, max: number) {
   const {
     filename,
@@ -131,13 +160,7 @@ export async function validateUpload(input: unknown, max: number) {
     }
     if (text.includes("\0")) throw new ToolError("Unexpected binary data", 400);
     checkSafety(text);
-    if (content_type === "application/json") {
-      try {
-        JSON.parse(text);
-      } catch {
-        throw new ToolError("Invalid JSON file", 400);
-      }
-    }
+    if (content_type === "application/json") checkJsonStrings(text);
   }
   return { filename, content_type, encrypted, meta, bytes };
 }

@@ -376,6 +376,11 @@ it("binds A2A files beside text and returns authenticated references across tran
       parts: [{ kind: "file", file: { uri: uploaded.download_url } }],
     },
   });
+  const dashboard = await request("/api/admin/threads/" + sent.id, admin);
+  expect(await dashboard.json()).toMatchObject([
+    { body: "Ready?", attachments: [{ id: ref.metadata.id }] },
+    { body: "", attachments: [{ id: uploaded.id }] },
+  ]);
   const { history } = await call(a.token, "tasks/get", { id: sent.id });
   expect(history[0].parts).toEqual([...parts, ref]);
   expect(history[1].parts).toMatchObject([

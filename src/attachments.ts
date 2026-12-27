@@ -20,6 +20,7 @@ export type AttachmentConfig = {
   disk?: Bucket;
   ATTACHMENT_MAX_BYTES?: string;
   ATTACHMENT_QUOTA_BYTES?: string;
+  ATTACHMENT_MAX_PER_AGENT_BYTES?: string;
 };
 
 function limit(setting: string | undefined, fallback: number) {
@@ -144,7 +145,9 @@ export async function uploadAttachment(
     `INSERT INTO attachments(id,uploader_id,filename,content_type,size_bytes,sha256,encrypted,e2ee_meta,created_at,storage)
      SELECT ?,a.id,?,?,?,?,?,?,?,? FROM agents a, attachment_usage u
      WHERE a.id=? AND a.status='active' AND a.token_hash=? AND a.scopes=?
-       AND u.bytes+max(?,4096)<=? RETURNING *`,
+       AND u.bytes+max(?,4096)<=?
+       AND (SELECT coalesce(sum(max(size_bytes,4096)),0) FROM attachments
+            WHERE uploader_id=a.id)+max(?,4096)<=? RETURNING *`,
     id,
     filename,
     content_type,
@@ -159,6 +162,8 @@ export async function uploadAttachment(
     agent.scopes,
     bytes.length,
     limit(env.ATTACHMENT_QUOTA_BYTES, 100 * MiB),
+    bytes.length,
+    limit(env.ATTACHMENT_MAX_PER_AGENT_BYTES, 25 * MiB),
   );
   if (!file)
     throw new ToolError("Attachment quota exceeded or access changed", 413);

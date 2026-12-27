@@ -168,6 +168,8 @@ function encode(input: z.infer<typeof inlinePart>[]) {
     return part.text;
   return JSON.stringify({ encoding, parts: input });
 }
+export const fileOnlyBody = encode([]);
+
 function decode(body: string, hasFiles: boolean) {
   if (body.startsWith(prefix)) {
     try {

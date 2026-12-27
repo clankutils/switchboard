@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS attachments (
  ready INTEGER NOT NULL DEFAULT 0, retry_after TEXT NOT NULL DEFAULT '',
  UNIQUE(message_id,position)
 );
+CREATE INDEX IF NOT EXISTS attachment_sizes_by_uploader ON attachments(uploader_id,size_bytes);
 CREATE INDEX IF NOT EXISTS unattached ON attachments(created_at) WHERE message_id IS NULL;
 
 CREATE TABLE IF NOT EXISTS attachment_chunks (

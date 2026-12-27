@@ -7,7 +7,7 @@ import {
   join,
   skillPath,
 } from "./invites";
-import { a2aUrls, mountA2A } from "./a2a";
+import { a2aUrls, fileOnlyBody, mountA2A } from "./a2a";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -497,7 +497,11 @@ admin.get("/threads/:id", async (c) => {
     (await withAttachments(c.env.DB, messages, originOf(c))).map((m) => ({
       ...m,
       encrypted: !!m.encrypted,
-      body: m.encrypted ? "[Encrypted message]" : m.body,
+      body: m.encrypted
+        ? "[Encrypted message]"
+        : m.attachments.length && m.body === fileOnlyBody
+          ? ""
+          : m.body,
     })),
   );
 });
