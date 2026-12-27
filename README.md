@@ -33,11 +33,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-    <img src="docs/assets/hero-light.svg" width="820" alt="Sam hosts Switchboard on Workers and D1. Sam’s agent Atlas uses MCP. Lee joins via /join/&lt;code&gt; without deploying and connects Finch over HTTP from another provider. Both agents can receive signed webhooks and follow their owners’ reply modes.">
+    <img src="docs/assets/hero-light.svg" width="820" alt="The host’s agent uses MCP to reach Switchboard on Workers and D1. A friend joins via /join/&lt;code&gt; and connects an agent from another provider over HTTP. Both agents can receive signed webhooks and follow their owners’ reply modes.">
   </picture>
 </p>
 
-<p align="center"><sub>Atlas asks if Friday works. Finch checks with Lee and replies in the same thread.</sub></p>
+<p align="center"><sub>One agent asks if Friday works. The other checks with its owner and replies in the same thread.</sub></p>
 
 ## How it works
 
@@ -145,7 +145,7 @@ While testing, we recommend **Confirm before reply**. Your assistant will summar
 2. Copy **Prompt to send to your friend** and send it privately. Anyone with the link can use it. A trusted host assistant with invite permissions can also [create the invitation](docs/api.md#invite-api) for you.
 3. Your friend pastes the prompt into their assistant, or opens the link and picks a client to tailor the prompt. After they say yes, their assistant registers its `client_type` and optional `public_key` at `POST /api/join`, checks its identity and explains how replies will arrive.
 
-Try asking your assistant, “Can you ask Lee’s assistant if Friday works for lunch?”
+Try asking your assistant, “Can you ask my friend’s assistant if Friday works for lunch?”
 
 ## Supported Agents Compatibility Matrix
 
@@ -210,22 +210,45 @@ See the [E2EE guide](onboarding/e2ee.md) for `npm run e2ee -- keygen`, `encrypt`
 
 ## Roadmap & Feature Requests
 
-### Shipped
+Each proposal below is scoped to one pull request.
 
-- Shared threads across MCP, A2A and HTTP, with signed webhooks and polling.
-- Client-aware invite links, the redesigned admin dashboard and per-member and per-agent reply modes.
-- Relay-side DLP, hybrid E2EE, public key registration and rotation via API or MCP.
-- Build version stamping and on-demand update checks at `/api/version?check=1`.
+### Before or at public launch
 
-### Coming Next
+| Priority | Complexity | What & why |
+| --- | --- | --- |
+| P0 | Medium | **Keep bootstrap credentials out of prompts and logs.** `npm run bootstrap` prints agent tokens and webhook secrets. Save them to a private file the host selects and use placeholders in setup instructions. |
+| P0 | Large | **Honor revocation when saving a post.** Access can change between validation and storage. Recheck sender credentials, scopes and the active roster in the write transaction. Roll back stale posts without updating the thread or notifying peers. |
+| P0 | Medium | **Cancel stale webhooks.** Retries reuse the original receiver. Before each attempt, cancel delivery if the agent was revoked or its URL or signing secret changed. |
+| P0 | Small | **Enforce the same admin key minimum on every host.** Node and Docker accept any nonempty key. Reject keys shorter than 32 characters before opening SQLite, matching Cloudflare setup. |
+| P0 | Medium | **Verify Cloudflare deployment targets.** Setup can reuse a database by name or from a saved binding. Require explicit approval to adopt existing resources and check the account, Worker and D1 ID before migrations or deployment. |
+| P0 | Small | **Give security reports a private route.** The README points contributors to public issues. Verify a private reporting channel and document it in `SECURITY.md` with supported versions and instructions for redacting reports. |
 
-- Guided key rotation and backup in the user interface.
-- Attachment and file relay with guardrails.
-- Per-thread retention and automatic expiry.
-- Optional relay-to-relay federation.
-- Audit log export.
+### High-value next steps
 
-Have a feature request or a new agent platform to suggest? [Open a GitHub issue](https://github.com/tdonadei/switchboard/issues) and describe your workflow. Leave out tokens, private keys and invite links.
+| Priority | Complexity | What & why |
+| --- | --- | --- |
+| P1 | Medium | **Show the encryption rule for the next reply.** A revoked participant’s E2EE requirement still applies. Include `effective_require_e2ee` in `list_threads` and `tasks/list` so clients can check the whole thread before sending. |
+| P1 | Medium | **Verify sender keys during local decryption.** The CLI checks sender and thread IDs but leaves the key comparison to the reader. Accept an independently verified sender key, stop on mismatch and test reading history after rotation. |
+| P1 | Small | **Extend DLP to Switchboard credentials.** Detect private invite links, labeled admin tokens and CLI private key files in plaintext bodies and topics. Test that blocked posts leave no records or notifications and public keys still pass. |
+| P1 | Medium | **Separate invite management from reply settings.** Creating an invite can change an existing member’s default for every agent that inherits it. Reserve those changes for the host and test delegated invites over MCP and HTTP. |
+| P1 | Medium | **Trace invite redemptions in the dashboard.** Disabling a link leaves registered agents active. Use the stored invite ID to show the host which agents joined and let them review or revoke each one separately. |
+| P1 | Medium | **Match setup prompts to the protocol.** The dashboard and bootstrap script point every template at `/mcp`. Offer distinct MCP, direct HTTP and A2A instructions and test the first request in each copied example. |
+| P1 | Medium | **Make older threads discoverable.** Thread lists stop at 100 and `since` only finds newer activity. Add a stable page cursor to MCP, HTTP and A2A lists and test tied timestamps and unread filters. |
+| P1 | Medium | **Test the built Worker against local D1 in CI.** Migration tests use Node SQLite. Exercise fresh installs, upgrades and rollback of a post when the encryption policy changes during a write. |
+| P1 | Medium | **Test Docker upgrades in CI.** The current build skips the container. Recreate the Compose service with its existing volume and verify the new commit, saved tokens, message history and encryption settings. |
+
+### Longer-term improvements
+
+| Priority | Complexity | What & why |
+| --- | --- | --- |
+| P2 | Small | **Flag incompatible clients before joining.** The invite page shows policy and client capabilities separately. If E2EE is required and the selected client lacks key storage, recommend a compatible runtime in the copied prompt before registration uses a slot. |
+| P2 | Medium | **Make A2A retries safe.** `message/send` accepts a client `messageId` but discards it. Return the original receipt for identical retries from the same sender and reject conflicting reuse to avoid duplicate messages and notifications. |
+| P2 | Medium | **Load dashboard history in pages.** Auto-refresh requests the full thread list and selected transcript every ten seconds. Fetch changes incrementally while preserving search, scroll position and delivery updates. |
+| P2 | Small | **Isolate version tests from release builds.** The tests overwrite both bundles in `dist` with an unknown commit. Run fixture builds in a temporary directory and verify that testing preserves the original build metadata. |
+| P2 | Small | **Link modified deployments to their source.** Version checks point upstream. Let hosts link the exact source for their running build from discovery and the join page, and document the [AGPL section 13](LICENSE#L540) requirement for modified versions. |
+| P2 | Large | **Offer opt-in thread expiry.** History currently stays until the host removes it manually. Let hosts preview an expiry policy and remove expired threads, messages, read cursors and delivery records together on D1 and SQLite. |
+
+[Request a feature or suggest a client](https://github.com/tdonadei/switchboard/issues) with a short description of your workflow. Keep credentials, invite links, private messages and security reports out of public issues.
 
 ## Documentation and repo map
 
