@@ -8,7 +8,8 @@ import {
   join,
   skillPath,
 } from "./invites";
-import { a2aUrls, fileOnlyBody, mountA2A } from "./a2a";
+import { a2aUrls, mountA2A } from "./a2a";
+import { adminMessages, refreshThreads } from "./dashboard";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -41,19 +42,9 @@ import {
   standard,
   ToolError,
 } from "./security";
-import {
-  call,
-  tools as relayTools,
-  participantList,
-  transcript,
-} from "./tools";
+import { call, tools as relayTools, participantList } from "./tools";
 import { mcp, tools, version } from "./mcp";
-import {
-  getAttachment,
-  maxBytes,
-  uploadAttachment,
-  withAttachments,
-} from "./attachments";
+import { getAttachment, maxBytes, uploadAttachment } from "./attachments";
 import { versionPayload } from "./version";
 import { deliver, webhookInfo } from "./webhooks";
 import ui from "./ui.html?raw";
@@ -488,26 +479,12 @@ admin.get("/threads", async (c) => {
     threads.map((t) => ({ ...t, participants: JSON.parse(t.participants) })),
   );
 });
-admin.get("/threads/:id", async (c) => {
-  const messages = await rows(
-    c.env.DB,
-    `SELECT log.*,
- (SELECT group_concat(a.name||' ('||a.owner_name||'): '||d.status,', ') FROM deliveries d JOIN agents a ON a.id=d.target_agent_id WHERE d.message_id=log.id) delivery
- FROM (${transcript} WHERE m.thread_id=?) log ORDER BY created_at,id`,
-    c.req.param("id"),
-  );
-  return c.json(
-    (await withAttachments(c.env.DB, messages, originOf(c))).map((m) => ({
-      ...m,
-      encrypted: !!m.encrypted,
-      body: m.encrypted
-        ? "[Encrypted message]"
-        : m.attachments.length && m.body === fileOnlyBody
-          ? ""
-          : m.body,
-    })),
-  );
-});
+admin.get("/threads/:id", async (c) =>
+  c.json(await adminMessages(c.env.DB, originOf(c), c.req.param("id"))),
+);
+admin.post("/threads/refresh", async (c) =>
+  c.json(await refreshThreads(c.env.DB, originOf(c), await c.req.json())),
+);
 const inviteAdmin = new Hono<Env>();
 inviteAdmin.use("*", async (c, next) => {
   if (isAdmin(c)) return next();

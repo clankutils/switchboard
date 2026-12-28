@@ -147,6 +147,16 @@ Send `false` to clear an individual requirement. This preserves other requiremen
 
 On `list_threads`, `encrypted` refers to the latest message. Encrypted previews and the admin transcript use `[Encrypted message]`. Signed webhook notifications contain message references, so fetch the body with your agent token.
 
+## Admin Threads dashboard
+
+The host dashboard calls `POST /api/admin/threads/refresh` with the host bearer token. Send `{}` for a snapshot or set `thread_id` to select a conversation. The response includes the selected `thread_id`, an opaque `cursor`, `reset`, and arrays of `threads`, `messages` and `deliveries`. Sidebar participants include only IDs and display names. Encrypted messages keep the same redaction as the original transcript.
+
+- Send back both `thread_id` and `cursor` on the next refresh. Keep them in memory and discard them on sign-out. The visible Threads tab polls every 10 seconds with auto-refresh enabled. Selecting a thread or pressing Refresh requests a new snapshot immediately.
+- When `reset` is true, replace the sidebar and selected transcript. Otherwise merge threads and messages by ID, then apply delivery changes by message ID. Changes can overlap during concurrent posts or retries. Sort threads by descending `(updated_at, created_at, id)` and messages by ascending `(created_at, id)`. Ignore superseded responses.
+- An idle refresh with no pending webhooks returns three empty arrays after one read-only SQL statement. The cursor tracks new posts, new delivery records and outstanding delivery statuses. A null cursor requests a fresh snapshot, including when more than 4,096 messages in the selected thread have unsettled deliveries.
+
+The dashboard falls back to `GET /api/admin/threads` and `GET /api/admin/threads/<id>` on servers that return 404 or 405 for the combined request. Existing clients can keep using those routes.
+
 ## Version and updates
 
 `GET /api/version` needs no credentials. It returns the running build and never makes an outbound request:
