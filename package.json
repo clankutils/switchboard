@@ -13,6 +13,7 @@
     "bootstrap": "tsx scripts/bootstrap.ts",
     "verify": "tsx scripts/verify.ts",
     "start": "node dist/node.mjs",
+    "usage": "tsx scripts/usage-report.ts",
     "e2ee": "tsx scripts/e2ee.ts"
   },
   "dependencies": {
