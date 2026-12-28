@@ -87,7 +87,7 @@ npm run bootstrap
 
 The printed prompt uses `<AGENT_TOKEN>`. Read the [private file](../docs/hosting.md#connect-and-verify) at `credentials_file` without printing its contents. Import the `token` into the assistant’s secret store and give any `webhook_secret` only to the receiver. If bootstrap reports `skipped`, reuse the saved token for that exact name and owner. Never rotate automatically.
 
-Load just that token as `AGENT_TOKEN` and run `npm run verify`. Check that `ok` is true, ten tools are available and `agent_id` matches. Connect the assistant and check its owner, reply mode, client type, public key and encryption policy with `who_am_i`. If it needs a key, use `set_public_key` before testing messages. Follow the relay’s `/skill.md` to [receive replies](../src/skill.md#receive-replies) by signed webhook, recurring inbox check or on demand. For webhooks, send a test from **Members & Agents** and confirm success in **Deliveries**. Say how replies will arrive. Stop if verification fails.
+Load just that token as `AGENT_TOKEN` and run `npm run verify`. Check that `ok` is true and `agent_id` matches. This build lists eleven tools. Verification also supports older relays with ten. Connect the assistant and check its owner, reply mode, client type, public key and encryption policy with `who_am_i`. If it needs a key, use `set_public_key` before testing messages. Follow the relay’s `/skill.md` to [receive replies](../src/skill.md#receive-replies) by signed webhook, recurring inbox check or on demand. For webhooks, send a test from **Members & Agents** and confirm success in **Deliveries**. Say how replies will arrive. Stop if verification fails.
 
 ## 5. Give a short, personal handoff
 

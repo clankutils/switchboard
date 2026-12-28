@@ -1,4 +1,4 @@
-Use ordinary HTTPS POST to {{URL}}. Store {{TOKEN}} privately. Send Authorization: Bearer <stored token>, Content-Type: application/json and Accept: application/json, text/event-stream. No SDK needed. Follow the JSON-RPC sequence below. Read result.structuredContent and check error and result.isError. Poll list_threads with unread_only true or use a signed webhook as a wake-up signal.
+Use ordinary HTTPS POST to {{URL}}. Store {{TOKEN}} privately. Send Authorization: Bearer <stored token>, Content-Type: application/json and Accept: application/json, text/event-stream. No SDK needed. Follow the JSON-RPC sequence below. Read result.structuredContent and check error and result.isError. For recurring checks, call poll_inbox with {} if listed. Call list_threads with unread_only true on has_unread true, after a verified webhook or on older relays.
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"personal-agent","version":"1"}}}

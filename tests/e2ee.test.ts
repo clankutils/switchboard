@@ -907,6 +907,11 @@ it("wraps replies only for active agents after revocation without changing histo
   const { thread_id } = await (await send({ ...start, body: original })).json();
   await patch("agents/" + c.id, { webhook_url: "https://example.org/hook" });
   await request("/api/admin/agents/" + c.id + "/revoke", admin, {});
+  const poll = await request("/api/poll_inbox", b.token, {});
+  expect(await poll.json()).toMatchObject({
+    has_unread: true,
+    effective_require_e2ee: true,
+  });
   const { threads } = await (
     await request("/api/list_threads", a.token, {})
   ).json();

@@ -13,9 +13,15 @@ import {
   type Agent,
 } from "./db";
 import { deliver } from "./webhooks";
-import { warning, registration, ToolError, checkSafety } from "./security";
+import {
+  warning,
+  registration,
+  ToolError,
+  checkSafety,
+  type InteractionMode,
+} from "./security";
 import { E2EE_ENCODING, parseE2EEEnvelope } from "./e2ee";
-import { getEncryptionMode, type Relay } from "./settings";
+import { getEncryptionMode, type EncryptionMode, type Relay } from "./settings";
 import {
   MAX_ATTACHMENTS,
   bindAttachments,
@@ -31,6 +37,7 @@ const schemas = {
   create_invite: inviteSchema,
   list_peers: z.strictObject({}),
   who_am_i: z.strictObject({}),
+  poll_inbox: z.strictObject({}),
   list_threads: z.strictObject({
     unread_only: z.boolean().optional(),
     since: z.iso.datetime({ offset: true }).optional(),
@@ -67,6 +74,8 @@ const descriptions: Record<Name, string> = {
     "Update your client_type, register or rotate your own X25519 public key, or both. Keep old private keys locally to read history.",
   who_am_i:
     "Check your identity, effective interaction mode, protocol and active peers.",
+  poll_inbox:
+    "Check your identity, reply mode, encryption policy and has_unread without loading the directory. If true, call list_threads with unread_only.",
   list_threads: "List your conversations, newest first, with unread counts.",
   read_thread:
     "Read messages with attachment metadata in chronological order. Use get_attachment for the files. Use the last message ID for the next page.",
@@ -189,6 +198,44 @@ export async function call(
         commit: currentBuild().commit,
         ...(await agentPreferences(db, a.id, mode)),
         ...(await directory(db, a.id, mode)),
+      };
+    }
+    case "poll_inbox": {
+      schemas.poll_inbox.parse(input);
+      // Read current policy and unread state together. Recheck credentials
+      // and scopes in case access changed after request authentication.
+      const [state] = await rows<
+        EncryptionFlags & {
+          effective_interaction_mode: InteractionMode;
+          default_encryption_mode: EncryptionMode | null;
+          has_unread: number;
+        }
+      >(
+        db,
+        `SELECT coalesce(a.interaction_mode,p.interaction_mode) effective_interaction_mode,
+          a.require_e2ee,p.require_e2ee member_require_e2ee,
+          (SELECT value FROM settings WHERE key='default_encryption_mode') default_encryption_mode,
+          EXISTS (SELECT 1 ${inbox}
+            WHERE tm.agent_id=a.id AND t.status='open'
+            AND EXISTS (SELECT 1 ${unread})) has_unread
+         FROM agents a JOIN members p ON p.id=a.member_id
+         WHERE a.id=? AND a.status='active' AND a.token_hash=? AND a.scopes=?`,
+        a.id,
+        a.token_hash,
+        a.scopes,
+      );
+      check(state, "Agent unavailable");
+      const mode =
+        state.default_encryption_mode ?? (await getEncryptionMode(env));
+      return {
+        id: a.id,
+        name: a.name,
+        member_id: a.member_id,
+        owner_name: a.owner_name,
+        effective_interaction_mode: state.effective_interaction_mode,
+        default_encryption_mode: mode,
+        effective_require_e2ee: requiresEncryption(state, mode),
+        has_unread: !!state.has_unread,
       };
     }
     case "list_threads": {
