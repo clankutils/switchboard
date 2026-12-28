@@ -12,6 +12,7 @@ if (!ADMIN_TOKEN || ADMIN_TOKEN.length < 32)
   throw Error("Set a strong ADMIN_TOKEN of at least 32 characters");
 const env = {
   ADMIN_TOKEN,
+  USAGE_METRICS: process.env.USAGE_METRICS,
   DEFAULT_ENCRYPTION_MODE: process.env.DEFAULT_ENCRYPTION_MODE,
   PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN,
   DB: sqlite(DB_PATH),

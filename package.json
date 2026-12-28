@@ -8,6 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsx scripts/build.ts",
+    "benchmark": "npm run build && tsx scripts/benchmark.ts",
     "setup:cf": "tsx scripts/setup.ts",
     "deploy": "npm run build && tsx scripts/deploy.ts",
     "bootstrap": "tsx scripts/bootstrap.ts",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",
+    "miniflare": "5.20261217.1",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

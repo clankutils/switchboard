@@ -3,13 +3,17 @@ import type { ClientType } from "./clients";
 import type { InteractionMode } from "./security";
 
 export type Value = string | number | null;
+export interface Result {
+  results: unknown[];
+  meta?: { rows_read?: number; rows_written?: number };
+}
 export interface Statement {
   bind(...values: Value[]): Statement;
-  all(): Promise<{ results: unknown[] }>;
+  all(): Promise<Result>;
 }
 export interface DB {
   prepare(sql: string): Statement;
-  batch(statements: Statement[]): Promise<{ results: unknown[] }[]>;
+  batch(statements: Statement[]): Promise<Result[]>;
 }
 export const now = () => new Date().toISOString();
 export function query(db: DB, sql: string, ...args: Value[]) {
