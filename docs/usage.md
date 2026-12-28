@@ -50,7 +50,7 @@ For a host-authorized read-only comparison after rollout, check the saved databa
 ```sh
 npx wrangler d1 info switchboard --config wrangler.local.json
 npx wrangler tail --config wrangler.local.json --format json |
-  jq --unbuffered -c '.logs[]?.message[]? | strings | fromjson? | select(.event == "switchboard_usage")'
+  jq --unbuffered -c '.logs[]?.message[]? | strings | fromjson? | objects | select(.event == "switchboard_usage")'
 ```
 
 A tail can sample traffic or disconnect. Check the same UTC window in [Workers metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) and [D1 Row Metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/). Compare one relay with the account totals, including other Workers, databases and maintenance. Avoid estimating a full day's usage from a short peak.
