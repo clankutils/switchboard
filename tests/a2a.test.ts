@@ -311,6 +311,89 @@ it("shares threads, ownership, history and unread counts across A2A, MCP and HTT
   ).toEqual([]);
 });
 
+it("pages past blocked unread tasks without acknowledging them", async () => {
+  const a = await create("Sender"),
+    b = await create("Reader"),
+    other = await create("Other", { owner_name: b.member_name });
+  const sent = await Promise.all(
+    Array.from({ length: 4 }, () => call(a.token, "message/send", start(b.id))),
+  );
+  // All activity timestamps tie. Give the highest ID the oldest creation time.
+  const [oldest, closed, encrypted, readable] = sent
+    .map((t) => t.id)
+    .sort()
+    .reverse();
+  const time = "2020-01-01T00:00:00.000Z";
+  await rows(db, "UPDATE threads SET updated_at=?,created_at=?", time, time);
+  await rows(
+    db,
+    "UPDATE threads SET created_at='2019-01-01T00:00:00.000Z' WHERE id=?",
+    oldest,
+  );
+  await rows(db, "UPDATE threads SET status='closed' WHERE id=?", closed);
+  await rows(
+    db,
+    "UPDATE messages SET encrypted=1 WHERE thread_id=?",
+    encrypted,
+  );
+  const first = { unread_only: true, limit: 2 };
+  const { tasks } = await call(b.token, "tasks/list", first);
+  expect(tasks).toMatchObject([
+    { id: closed, metadata: { status: "closed" } },
+    { id: encrypted, metadata: { encrypted: true } },
+  ]);
+  const {
+    id,
+    metadata: { updated_at, created_at },
+  } = tasks[1];
+  const before = { updated_at, created_at, id };
+  const next = { ...first, before };
+  const list = (args: object) => mcp(b.token, "list_threads", args);
+  const page = await list(next);
+  expect(page.threads).toMatchObject([{ id: readable }, { id: oldest }]);
+  const replay = await request("/api/list_threads", b.token, next);
+  expect(await replay.json()).toEqual(page);
+  expect((await list({ ...next, since: time })).threads).toEqual([]);
+  expect((await call(other.token, "tasks/list", next)).tasks).toEqual([]);
+  const writer = await create("Writer", { scopes: ["write"] });
+  expect((await rpc(writer.token, "tasks/list", next)).status).toBe(403);
+  expect((await call(b.token, "tasks/list", next)).tasks).toMatchObject([
+    { id: readable },
+    { id: oldest },
+  ]);
+  for (const cursor of [
+    { id },
+    { ...before, extra: true },
+    { ...before, updated_at: "bad" },
+    { ...before, id: 7 },
+  ])
+    expect(
+      (await request("/api/list_threads", b.token, { before: cursor })).status,
+    ).toBe(400);
+
+  // A concurrent reply moves an older thread ahead of our page boundary.
+  await mcp(a.token, "post_message", {
+    thread_id: oldest,
+    body: "New activity",
+  });
+  expect((await list(next)).threads).toMatchObject([{ id: readable }]);
+  expect((await list(first)).threads[0]).toMatchObject({
+    id: oldest,
+    unread_count: 2,
+  });
+  expect(await rows(db, "SELECT * FROM read_cursors")).toEqual([]);
+  const { messages } = await mcp(b.token, "read_thread", {
+    thread_id: readable,
+  });
+  await mcp(b.token, "ack_read", {
+    thread_id: readable,
+    message_id: messages[0].id,
+  });
+  expect(await rows(db, "SELECT thread_id FROM read_cursors")).toEqual([
+    { thread_id: readable },
+  ]);
+});
+
 it("preserves multipart content, literal JSON and authenticated sender identity", async () => {
   const a = await create("Atlas"),
     b = await create("Finch");

@@ -33,16 +33,36 @@ const initialized = await fetch(new URL("/mcp", origin), {
 });
 assert.equal(initialized.status, 202);
 const { tools } = await rpc(2, "tools/list");
-assert.equal(tools.length, 10);
-assert.deepEqual(
-  tools.map((t: { name: string }) => t.name),
-  metadata.tools,
-);
+const names: string[] = tools.map((t: { name: string }) => t.name);
+assert.deepEqual(names, metadata.tools);
+// Older relays expose the original tools. Allow new tools alongside them.
+for (const name of [
+  "create_invite",
+  "list_peers",
+  "who_am_i",
+  "list_threads",
+  "read_thread",
+  "post_message",
+  "ack_read",
+  "set_public_key",
+  "upload_attachment",
+  "get_attachment",
+])
+  assert(names.includes(name));
 const { structuredContent } = await rpc(3, "tools/call", {
   name: "who_am_i",
   arguments: {},
 });
 assert(structuredContent.id);
+if (names.includes("poll_inbox") && structuredContent.scopes.includes("read")) {
+  const { structuredContent: poll } = await rpc(4, "tools/call", {
+    name: "poll_inbox",
+    arguments: {},
+  });
+  assert(
+    poll.id === structuredContent.id && typeof poll.has_unread === "boolean",
+  );
+}
 console.log(
   JSON.stringify({
     ok: true,

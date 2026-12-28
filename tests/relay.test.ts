@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import app from "../src/app";
 import { sqlite } from "../src/sqlite";
-import { rows } from "../src/db";
+import { rows, type Agent } from "../src/db";
+import { call as invoke } from "../src/tools";
 import { digest } from "../src/security";
 import {
   deliver,
@@ -85,6 +86,7 @@ it("protects admin endpoints and serves public metadata without credentials", as
       "create_invite",
       "list_peers",
       "who_am_i",
+      "poll_inbox",
       "list_threads",
       "read_thread",
       "post_message",
@@ -187,7 +189,7 @@ it("negotiates MCP, handles notifications and validates JSON-RPC", async () => {
     ).status,
   ).toBe(202);
   const { result } = await (await rpc(token, "tools/list")).json();
-  expect(result.tools).toHaveLength(10);
+  expect(result.tools).toHaveLength(11);
   const tool = (name: string) =>
     result.tools.find((t: { name: string }) => t.name === name);
   expect(tool("upload_attachment").description).toMatch(
@@ -398,6 +400,86 @@ it("keeps activity ordering, since and limit on the indexed list", async () => {
   await rows(db, "UPDATE threads SET updated_at='2026-01-02' WHERE id=?", ids[1]);
   expect(await list({ since })).toEqual([ids[1]]);
 });
+it("polls only the caller's inbox on HTTP and MCP without consuming messages", async () => {
+  const a = await create("A"),
+    b = await create("B", { scopes: ["read"] }),
+    other = await create("Other", { owner_name: "B owner" });
+  const poll = () => send("/api/poll_inbox", b.token, "POST", {});
+  const state = {
+    id: b.id,
+    name: "B",
+    member_id: b.member_id,
+    owner_name: "B owner",
+    effective_interaction_mode: "confirm_before_reply",
+    default_encryption_mode: "plaintext",
+    effective_require_e2ee: false,
+    has_unread: false,
+  };
+  expect(await (await poll()).json()).toEqual(state);
+  const { thread_id, id } = await start(a.token, b.id);
+  expect((await call(a.token, "poll_inbox")).has_unread).toBe(false);
+  expect((await call(other.token, "poll_inbox")).has_unread).toBe(false);
+  const unread = { ...state, has_unread: true };
+  expect(await (await poll()).json()).toEqual(unread);
+  expect(await call(b.token, "poll_inbox")).toEqual(unread);
+  expect(await rows(db, "SELECT * FROM read_cursors")).toEqual([]);
+  expect((await call(b.token, "list_threads")).threads).toMatchObject([
+    { id: thread_id, unread_count: 1 },
+  ]);
+  await call(b.token, "ack_read", { thread_id, message_id: id });
+  expect(await (await poll()).json()).toEqual(state);
+});
+it("refreshes effective reply and encryption settings on idle checks", async () => {
+  const a = await create("A");
+  const poll = () => call(a.token, "poll_inbox");
+  await api("members/" + a.member_id, "PATCH", {
+    interaction_mode: "auto_with_fyi",
+    require_e2ee: true,
+  });
+  expect(await poll()).toMatchObject({
+    effective_interaction_mode: "auto_with_fyi",
+    effective_require_e2ee: true,
+  });
+  await api("members/" + a.member_id, "PATCH", { require_e2ee: false });
+  await api("agents/" + a.id, "PATCH", {
+    interaction_mode: "silent_until_resolved",
+    require_e2ee: true,
+  });
+  expect(await poll()).toMatchObject({
+    effective_interaction_mode: "silent_until_resolved",
+    effective_require_e2ee: true,
+  });
+  await api("agents/" + a.id, "PATCH", { require_e2ee: false });
+  await api("settings", "PATCH", { default_encryption_mode: "e2ee_required" });
+  expect(await poll()).toMatchObject({
+    default_encryption_mode: "e2ee_required",
+    effective_require_e2ee: true,
+  });
+});
+it("requires the current agent token, read scope and empty poll arguments", async () => {
+  const a = await create("A"),
+    b = await create("B", { scopes: ["write"] });
+  const poll = (token: string, args = {}) =>
+    send("/api/poll_inbox", token, "POST", args);
+  for (const token of ["", admin]) expect((await poll(token)).status).toBe(401);
+  expect((await poll(a.token, { id: b.id })).status).toBe(400);
+  expect((await poll(b.token)).status).toBe(403);
+  expect((await call(b.token, "poll_inbox")).isError).toBe(true);
+  const [stale] = await rows<Agent>(
+    db,
+    "SELECT * FROM agents WHERE id=?",
+    a.id,
+  );
+  const rotated = await api("agents/" + a.id + "/rotate", "POST");
+  expect((await poll(a.token)).status).toBe(401);
+  await expect(
+    invoke({ DB: db }, stale, "poll_inbox", {}, "", () => {}),
+  ).rejects.toThrow("Agent unavailable");
+  await api("agents/" + a.id + "/revoke", "POST");
+  expect(
+    (await rpc(rotated.token, "tools/call", { name: "poll_inbox" })).status,
+  ).toBe(401);
+});
 it("finds unread threads from the agent index even after ANALYZE", async () => {
   const a = await create("A"),
     b = await create("B");
@@ -433,22 +515,31 @@ it("finds unread threads from the agent index even after ANALYZE", async () => {
     unread_only: true,
   });
   expect(threads).toMatchObject([{ id: thread_id, unread_count: 1 }]);
-  const sql = prepare.mock.calls.find(([s]) => s.includes("unread_count"))![0];
-  const plan = (await rows(db, "EXPLAIN QUERY PLAN " + sql, b.id, "", 50))
-    .map((r) => r.detail)
-    .join("\n");
-  expect(plan).toMatch(/SEARCH tm USING PRIMARY KEY \(agent_id=/);
-  expect(plan).toMatch(/SEARCH t USING INDEX/);
-  expect(plan).toMatch(
-    /SEARCH m USING INDEX chronological \(thread_id=.*created_at/,
-  );
-  expect(plan).not.toMatch(/SCAN (?:t|tm|m)\b/);
+  expect((await call(b.token, "poll_inbox")).has_unread).toBe(true);
+  for (const field of ["unread_count", "has_unread"]) {
+    const sql = prepare.mock.calls.find(([s]) => s.includes(field))![0];
+    const args = Array.from(sql.matchAll(/\?/g), () => null);
+    const plan = (await rows(db, "EXPLAIN QUERY PLAN " + sql, ...args))
+      .map((r) => r.detail)
+      .join("\n");
+    expect(plan).toMatch(/SEARCH tm USING PRIMARY KEY \(agent_id=/);
+    expect(plan).toMatch(/SEARCH t USING INDEX/);
+    expect(plan).toMatch(
+      /SEARCH m(?: EXISTS)? USING INDEX chronological \(thread_id=.*created_at/,
+    );
+    expect(plan).not.toMatch(/SCAN (?:t|tm|m)\b/);
+    if (field === "has_unread") {
+      expect(sql).not.toMatch(/json_each|json_group_array|count\(\*\)/i);
+      expect(plan).not.toMatch(/SCAN (?:a|p|agents|members)\b/);
+    }
+  }
   await rows(
     db,
     "UPDATE threads SET participants=json_remove(participants,'$[1]') WHERE id=?",
     thread_id,
   );
   expect((await call(b.token, "list_threads")).threads).toEqual([]);
+  expect((await call(b.token, "poll_inbox")).has_unread).toBe(false);
   expect(
     (await call(b.token, "ack_read", { thread_id, message_id: id })).isError,
   ).toBe(true);
@@ -471,6 +562,7 @@ it("keeps concurrent replies unread across retried and out-of-order acknowledgem
     ack(id),
   ]);
   expect(await list()).toMatchObject([{ id: thread_id, unread_count: 2 }]);
+  expect((await call(b.token, "poll_inbox")).has_unread).toBe(true);
   const ids = [next.id, own.id, other.id].sort((x, y) => x - y);
   const page = async (after_message_id: number) =>
     (
@@ -489,6 +581,7 @@ it("keeps concurrent replies unread across retried and out-of-order acknowledgem
   }
   expect(await page(after)).toEqual([]);
   await Promise.all([ack(after), ack(id), ack(ids[0])]);
+  expect((await call(b.token, "poll_inbox")).has_unread).toBe(false);
   expect(await list()).toEqual([]);
   expect(
     await rows(db, "SELECT last_read_message_id FROM read_cursors"),
