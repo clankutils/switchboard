@@ -271,7 +271,8 @@
           </select>
           <p id="capabilities" aria-live="polite"></p>
         </div>
-        <pre id="prompt" tabindex="0">{{PROMPT}}</pre>
+        <pre id="prompt" tabindex="0">
+{{PROMPT}} Send the header "User-Agent: Switchboard-Client/1.0" on every HTTP request to this relay.</pre>
         <div class="actions">
           <button type="button">
             <svg
@@ -328,6 +329,13 @@
       </article>
       <details>
         <summary>Setup instructions for AI assistants</summary>
+        <p>
+          For HTTP clients and scripts, set an explicit
+          <code>User-Agent</code> header on every relay request. On
+          <code>*.workers.dev</code>, Cloudflare’s Browser Integrity Check can
+          reject the default <code>Python-urllib/...</code>
+          with HTTP 403 (error code: 1010) before the Worker runs.
+        </p>
         <p>
           Read the <a href="{{PREVIEW_URL}}">invite details</a> and
           <a href="{{SKILL_URL}}">/skill.md</a> without credentials. Match your
