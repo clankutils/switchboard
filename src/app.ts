@@ -134,31 +134,55 @@ app.get("/.well-known/switchboard.json", (c) =>
   }),
 );
 app.get("/mcp", (c) => c.body(null, 405));
+const agentLimit = 120;
 const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   const db = c.env.DB,
     token = bearer(c.req.header("Authorization"));
-  const candidates = await rows<Agent>(
+  const candidates = await rows<{
+    id: string;
+    token_hash: string;
+    rate_count: number;
+    rate_window: number;
+  }>(
     db,
-    "SELECT * FROM agents WHERE token_prefix=? AND status='active'",
+    "SELECT id,token_hash,rate_count,rate_window FROM agents WHERE token_prefix=? AND status='active'",
     token.slice(0, 16),
   );
   const hash = digest(token);
-  const agent = candidates.find((a) => equal(a.token_hash, hash));
-  if (!agent) {
+  const candidate = candidates.find((a) => equal(a.token_hash, hash));
+  const invalid = () => {
     c.header("WWW-Authenticate", "Bearer");
     return c.json({ error: "Invalid agent token" }, 401);
-  }
+  };
+  if (!candidate) return invalid();
   const minute = Math.floor(Date.now() / 60000);
-  const [allowed] = await rows(
+  const limited = () => c.json({ error: "Rate limit reached" }, 429);
+  // A snapshot can reject a full bucket. Only the atomic update can admit.
+  if (
+    candidate.rate_window > minute ||
+    (candidate.rate_window === minute && candidate.rate_count >= agentLimit)
+  )
+    return limited();
+  const [agent] = await rows<Agent>(
     db,
-    `UPDATE agents SET rate_count=CASE WHEN rate_window=? THEN rate_count+1 ELSE 1 END,rate_window=?
- WHERE id=? AND (rate_window<>? OR rate_count<120) RETURNING id`,
+    `UPDATE agents SET rate_count=CASE WHEN rate_window=?1 THEN rate_count+1 ELSE 1 END,rate_window=?1
+     WHERE id=?2 AND token_hash=?3 AND status='active'
+       AND (rate_window<?1 OR (rate_window=?1 AND rate_count<?4)) RETURNING *`,
     minute,
-    minute,
-    agent.id,
-    minute,
+    candidate.id,
+    hash,
+    agentLimit,
   );
-  if (!allowed) return c.json({ error: "Rate limit reached" }, 429);
+  if (!agent) {
+    // A concurrent request filled the bucket or an admin changed credentials.
+    const [active] = await rows(
+      db,
+      "SELECT 1 FROM agents WHERE id=? AND token_hash=? AND status='active'",
+      candidate.id,
+      hash,
+    );
+    return active ? limited() : invalid();
+  }
   c.set("agent", agent);
   await next();
 };
