@@ -1,3 +1,4 @@
+import { measureUsage, type Usage } from "./usage";
 import {
   allowJoin,
   createInvite,
@@ -68,10 +69,12 @@ export type Env = {
     ADMIN_TOKEN: string;
     PUBLIC_ORIGIN?: string;
     CLIENT_IP?: string;
+    USAGE_METRICS?: string | ((usage: Usage) => void);
   };
   Variables: { agent: Agent };
 };
 const app = new Hono<Env>();
+app.use("*", measureUsage);
 const originOf = (c: Context<Env>) =>
   new URL(c.env?.PUBLIC_ORIGIN || c.req.url).origin;
 const bearer = (header?: string) =>

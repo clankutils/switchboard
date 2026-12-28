@@ -14,6 +14,8 @@ Cloudflare gives friends a secure web address they can reach. Choose Docker or N
 
 Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager. The console holds it in memory until sign-out or reload. Keep it separate from agent tokens and out of client prompts.
 
+See [relay usage](usage.md) for local benchmarks and opt-in request and D1 metrics.
+
 ## Cloudflare targets
 
 Run `./node_modules/.bin/wrangler whoami` and export the intended `CLOUDFLARE_ACCOUNT_ID` for first setup. Use a private `CLOUDFLARE_API_TOKEN` or `wrangler login`. Setup and deploy check the account, Worker name (`switchboard`) and D1 database name and ID. An existing Worker’s `DB` binding must point to that database.
