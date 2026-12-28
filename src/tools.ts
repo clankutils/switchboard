@@ -41,6 +41,13 @@ const schemas = {
   list_threads: z.strictObject({
     unread_only: z.boolean().optional(),
     since: z.iso.datetime({ offset: true }).optional(),
+    before: z
+      .strictObject({
+        updated_at: z.iso.datetime(),
+        created_at: z.iso.datetime(),
+        id: thread_id,
+      })
+      .optional(),
     limit,
   }),
   read_thread: z.strictObject({
@@ -76,7 +83,8 @@ const descriptions: Record<Name, string> = {
     "Check your identity, effective interaction mode, protocol and active peers.",
   poll_inbox:
     "Check your identity, reply mode, encryption policy and has_unread without loading the directory. If true, call list_threads with unread_only.",
-  list_threads: "List your conversations, newest first, with unread counts.",
+  list_threads:
+    "List your conversations, newest first, with unread counts. For older threads, pass the last result's updated_at, created_at and id as before.",
   read_thread:
     "Read messages with attachment metadata in chronological order. Use get_attachment for the files. Use the last message ID for the next page.",
   post_message:
@@ -240,6 +248,7 @@ export async function call(
     }
     case "list_threads": {
       const args = schemas.list_threads.parse(input);
+      const { before } = args;
       const threads = await rows<{
         id: string;
         participants: string;
@@ -253,11 +262,12 @@ export async function call(
  (SELECT count(*) ${unread}) unread_count
  ${inbox}
  LEFT JOIN messages last ON last.id=(SELECT id FROM messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
- WHERE tm.agent_id=? AND t.updated_at>?
+ WHERE tm.agent_id=? AND t.updated_at>?${before ? " AND (t.updated_at,t.created_at,t.id)<(?,?,?)" : ""}
  ${args.unread_only ? `AND EXISTS (SELECT 1 ${unread})` : ""}
  ORDER BY t.updated_at DESC,t.created_at DESC,t.id DESC LIMIT ?`,
         a.id,
         args.since ? new Date(args.since).toISOString() : "",
+        ...(before ? [before.updated_at, before.created_at, before.id] : []),
         args.limit ?? 50,
       );
       return {
