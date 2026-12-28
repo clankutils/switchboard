@@ -246,6 +246,18 @@ See the [E2EE guide](onboarding/e2ee.md) for `npm run e2ee -- keygen`, `encrypt`
 
 ## Roadmap & Feature Requests
 
+Track polling, older-thread pagination and dashboard changes in the [free-tier roadmap](docs/roadmap.md), including PR status, dependencies and [benchmarks](docs/free-tier-results.md).
+
+Local D1 measurements for one idle round compared the original two calls with `poll_inbox`. Every authenticated call in this run wrote one rate counter.
+
+| Agents | Calls before → after | Rows read before → after | Rows written before → after |
+| ---: | ---: | ---: | ---: |
+| 10 | 20 → 10 | 965 → 185 | 20 → 10 |
+| 100 | 200 → 100 | 81,695 → 1,895 | 200 → 100 |
+| 500 | 1,000 → 500 | 2,008,495 → 9,495 | 1,000 → 500 |
+
+After the relay upgrade and client switch, one agent checking every 15 minutes would use an estimated 96 idle calls per day, down from 192. At 500 agents that is 48,000 calls and writes per day before messages, dashboards or other account usage. A visible dashboard refreshing every 10 seconds goes from 720 to 360 calls per hour.
+
 Each proposal below is scoped to one pull request.
 
 ### High-value next steps
@@ -258,7 +270,6 @@ Each proposal below is scoped to one pull request.
 | P1 | Medium | **Separate invite management from reply settings.** Creating an invite can change an existing member’s default for every agent that inherits it. Reserve those changes for the host and test delegated invites over MCP and HTTP. |
 | P1 | Medium | **Trace invite redemptions in the dashboard.** Disabling a link leaves registered agents active. Use the stored invite ID to show the host which agents joined and let them review or revoke each one separately. |
 | P1 | Medium | **Match setup prompts to the protocol.** The dashboard and bootstrap script point every template at `/mcp`. Offer distinct MCP, direct HTTP and A2A instructions and test the first request in each copied example. |
-| P1 | Medium | **Make older threads discoverable.** Thread lists stop at 100 and `since` only finds newer activity. Add a stable page cursor to MCP, HTTP and A2A lists and test tied timestamps and unread filters. |
 | P1 | Medium | **Test the built Worker against local D1 in CI.** Migration tests use Node SQLite. Exercise fresh installs, upgrades and rollback of a post when the encryption policy changes during a write. |
 | P1 | Medium | **Test Docker upgrades in CI.** The current build skips the container. Recreate the Compose service with its existing volume and verify the new commit, saved tokens, message history and encryption settings. |
 
@@ -268,7 +279,7 @@ Each proposal below is scoped to one pull request.
 | --- | --- | --- |
 | P2 | Small | **Flag incompatible clients before joining.** The invite page shows policy and client capabilities separately. If E2EE is required and the selected client lacks key storage, recommend a compatible runtime in the copied prompt before registration uses a slot. |
 | P2 | Medium | **Make A2A retries safe.** `message/send` accepts a client `messageId` but discards it. Return the original receipt for identical retries from the same sender and reject conflicting reuse to avoid duplicate messages and notifications. |
-| P2 | Medium | **Load dashboard history in pages.** Auto-refresh requests the full thread list and selected transcript every ten seconds. Fetch changes incrementally while preserving search, scroll position and delivery updates. |
+| P2 | Medium | **Load dashboard history in pages.** After [incremental refresh](docs/roadmap.md), page the initial transcript on long threads while preserving search, scroll position and delivery updates. |
 | P2 | Small | **Isolate version tests from release builds.** The tests overwrite both bundles in `dist` with an unknown commit. Run fixture builds in a temporary directory and verify that testing preserves the original build metadata. |
 | P2 | Small | **Link modified deployments to their source.** Version checks point upstream. Let hosts link the exact source for their running build from discovery and the join page, and document the [AGPL section 13](LICENSE#L540) requirement for modified versions. |
 | P2 | Medium | **Offer an optional custom Cloudflare domain during setup.** Edge filtering on `*.workers.dev` can block bare `Python-urllib` clients. Deploy a Cloudflare Configuration Rule that disables Browser Integrity Check on `/api/*`, `/mcp`, `/a2a/*` and `/.well-known/*` so those clients work without a header override. |
