@@ -26,6 +26,8 @@ Run `./node_modules/.bin/wrangler whoami` and export the intended `CLOUDFLARE_AC
 
 ## Attachment storage
 
+See [voluntary usage budgets](budgets.md) for free allowances, alert thresholds and storage headroom.
+
 The [attachment migration](../migrations/0005_attachments.sql) adds tables and triggers without changing existing agents, credentials, messages or keys. Apply it through the normal [upgrade](#upgrades) before serving the new build. Existing agents can refresh MCP tools or use the [attachment API](api.md#attachments) immediately.
 
 By default, D1 and SQLite hold metadata and 256 KiB binary chunks. No new binding is required. External storage keeps metadata and authorization in the database and stores new payloads under random IDs. Existing database files stay readable. Keep the original bucket or directory available for any files already stored there.
