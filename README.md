@@ -246,9 +246,11 @@ See the [E2EE guide](onboarding/e2ee.md) for `npm run e2ee -- keygen`, `encrypt`
 
 ## Roadmap & Feature Requests
 
-Track polling, older-thread pagination and dashboard changes in the [free-tier roadmap](docs/roadmap.md), including PR status, dependencies and [benchmarks](docs/free-tier-results.md).
+PRs [#20](https://github.com/tdonadei/switchboard/pull/20) through [#27](https://github.com/tdonadei/switchboard/pull/27) are merged on `main` at `dc0a066`. That set includes User-Agent docs in #20, SB-01 [#21](https://github.com/tdonadei/switchboard/pull/21), SB-02 [#22](https://github.com/tdonadei/switchboard/pull/22), SB-04 [#23](https://github.com/tdonadei/switchboard/pull/23), SB-03 [#24](https://github.com/tdonadei/switchboard/pull/24), SB-05 [#25](https://github.com/tdonadei/switchboard/pull/25), SB-06 [#26](https://github.com/tdonadei/switchboard/pull/26) and rollout docs in #27. SB-07 (Hibernating WebSockets) was evaluated and deferred. Track status, the remaining rollout sequence and [benchmarks](docs/free-tier-results.md) in the [free-tier roadmap](docs/roadmap.md). [CI on merged `main`](https://github.com/tdonadei/switchboard/actions/runs/52389266536) passed at `dc0a066`.
 
-Local D1 measurements for one idle round compared the original two calls with `poll_inbox`. Every authenticated call in this run wrote one rate counter.
+Merged source on `main` is separate from a confirmed production deployment. Merging PRs to `main` does not update any running Worker until a host approves and runs an upgrade. Before a separately approved Worker rollout, back up D1 and check storage and write headroom for the membership backfill. Apply migration `0006` before serving the new Worker (`npm run setup:cf` on Cloudflare Workers; Node applies it transactionally on startup). Then let clients discover and adopt `poll_inbox` via MCP `tools/list` or `/.well-known/switchboard.json`. Older clients continue to work.
+
+Local D1 measurements for one idle round compared the original two calls with `poll_inbox`. Every authenticated call in this run wrote one rate counter. These figures are local synthetic D1 and Miniflare results. They make no production latency or cost promise. Strict overall latency parity is not proven.
 
 | Agents | Calls before → after | Rows read before → after | Rows written before → after |
 | ---: | ---: | ---: | ---: |
