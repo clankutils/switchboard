@@ -12,6 +12,8 @@ Each size has one member per agent and one thread per agent in a ring. Each agen
 
 On builds with the new APIs, add `-- --poll` to use `poll_inbox` before listing only on unread, or `-- --delta` to use combined dashboard refresh. Use `-- --optimized` for both. Run the legacy command again on the same build to isolate client changes. An unsupported endpoint or unexpected response fails the run.
 
+For a busier dashboard, run `npm run benchmark -- --dashboard`, then add `--delta` on a build with the combined endpoint. This separate run skips the agent rounds and measures 60 idle ticks followed by 60 busy ticks per size. Before each busy tick it posts to the selected thread and checks that the refresh includes the new message ID. Only the admin requests enter these totals. `tick_p95_ms` covers a complete refresh, including both legacy calls.
+
 ### Baseline
 
 Local measurements on the relay logic from `6d81a05` with instrumentation, Node 24.22.3 and Miniflare 5.20261217.1. Each row is one serial run. All calls returned successfully. The p95 is nearest-rank elapsed milliseconds per HTTP call including local dispatch and JSON parsing. Machine load and runtime versions affect it. These are emulator results. They cannot predict network latency, concurrency limits or Cloudflare billing.

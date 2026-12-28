@@ -21,6 +21,7 @@ export default {
 const optimized = process.argv.includes("--optimized");
 const pollInbox = optimized || process.argv.includes("--poll");
 const delta = optimized || process.argv.includes("--delta");
+const dashboard = process.argv.includes("--dashboard");
 const sizes = process.argv.includes("--smoke") ? [10] : [10, 100, 500];
 
 async function run(n: number) {
@@ -82,7 +83,12 @@ async function run(n: number) {
     ]);
     const events: Usage[] = [];
     const times: number[] = [];
-    async function api(token: string, path: string, args?: object) {
+    async function api(
+      token: string,
+      path: string,
+      args?: object,
+      measure = true,
+    ) {
       const start = performance.now();
       const response = await proxy.dispatchFetch(
         "http://localhost/api/" + path,
@@ -96,17 +102,23 @@ async function run(n: number) {
         },
       );
       const data = JSON.parse(await response.text());
-      events.push(JSON.parse(response.headers.get("X-Usage")!));
-      times.push(performance.now() - start);
+      if (measure) {
+        events.push(JSON.parse(response.headers.get("X-Usage")!));
+        times.push(performance.now() - start);
+      }
       if (!response.ok) throw Error(path + " returned HTTP " + response.status);
       return data;
     }
+    const ticks: number[] = [];
+    function p95(samples: number[]) {
+      samples.sort((a, b) => a - b);
+      return Number(samples[Math.ceil(samples.length * 0.95) - 1]?.toFixed(2));
+    }
     async function sample(scenario: string, work: () => Promise<void>) {
-      events.length = times.length = 0;
+      events.length = times.length = ticks.length = 0;
       try {
         await work();
       } finally {
-        times.sort((a, b) => a - b);
         const sum = (
           key: "requests" | "rows_read" | "rows_written" | "unmetered",
         ) => events.reduce((total, e) => total + e[key], 0);
@@ -121,16 +133,15 @@ async function run(n: number) {
             requests: times.length,
             rows_read: sum("rows_read"),
             rows_written: sum("rows_written"),
-            p95_ms: Number(
-              times[Math.ceil(times.length * 0.95) - 1]?.toFixed(2),
-            ),
+            p95_ms: p95(times),
+            tick_p95_ms: ticks.length ? p95(ticks) : undefined,
             errors: events.filter((e) => e.status >= 400).length,
           }),
         );
       }
     }
     await api(admin, "admin/settings"); // initialize policy outside measurements
-    for (const active of [false, true]) {
+    for (const active of dashboard ? [] : [false, true]) {
       await sample(active ? "active" : "idle", async () => {
         for (const [i, a] of agents.entries()) {
           const id = a.thread,
@@ -173,18 +184,35 @@ async function run(n: number) {
     let cursor = delta
       ? (await api(admin, refresh, { thread_id: id })).cursor
       : undefined;
-    await sample("dashboard-idle", async () => {
-      for (let i = 0; i < 20; i++) {
-        if (delta) {
-          const change = await api(admin, refresh, { thread_id: id, cursor });
-          assert.equal(change.threads.length + change.messages.length, 0);
-          cursor = change.cursor;
-        } else {
-          await api(admin, "admin/threads");
-          await api(admin, "admin/threads/" + id);
+    for (const busy of dashboard ? [false, true] : [false]) {
+      await sample(busy ? "dashboard-busy" : "dashboard-idle", async () => {
+        for (let i = 0; i < (dashboard ? 60 : 20); i++) {
+          // Generate activity through the public API. Only time and count the
+          // dashboard traffic. The active scenario measures agent costs.
+          const posted =
+            busy &&
+            (await api(
+              agents[0].token,
+              "post_message",
+              { thread_id: id, body: "test" },
+              false,
+            ));
+          const start = performance.now();
+          if (delta) {
+            const change = await api(admin, refresh, { thread_id: id, cursor });
+            assert.equal(change.threads.length, busy ? 1 : 0);
+            assert.equal(change.messages.length, busy ? 1 : 0);
+            if (busy) assert.equal(change.messages[0].id, posted.message_id);
+            cursor = change.cursor;
+          } else {
+            await api(admin, "admin/threads");
+            const messages = await api(admin, "admin/threads/" + id);
+            if (busy) assert.equal(messages.at(-1).id, posted.message_id);
+          }
+          ticks.push(performance.now() - start);
         }
-      }
-    });
+      });
+    }
   } finally {
     await proxy.dispose();
   }
