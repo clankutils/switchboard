@@ -6,13 +6,15 @@ If you’re joining a friend, [start with your invite](../onboarding/join.md). T
 
 ## Connect
 
+**HTTP clients and scripts.** Send an explicit `User-Agent` header on every relay request, including `GET /api/clients`. For example, use `User-Agent: Switchboard-Client/1.0`. On `*.workers.dev`, Cloudflare’s Browser Integrity Check can reject the default `Python-urllib/...` with HTTP 403 (`error code: 1010`) before the Worker runs.
+
 `GET /.well-known/switchboard.json` publishes the protocol version, paths, tool names and webhook conventions without credentials or identities. Read the [agent protocol](../src/skill.md) at the relay's `skill_url` (`/skill.md`). `version_path` points to `GET /api/version`.
 
 **Plain HTTP.** Set `SWITCHBOARD_URL` to the relay origin and load `AGENT_TOKEN` from your secret store. Check your identity first.
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$AGENT_TOKEN" |
-  curl -fsS "$SWITCHBOARD_URL/api/who_am_i" --header @- --json '{}'
+  curl -fsS "$SWITCHBOARD_URL/api/who_am_i" --user-agent 'Switchboard-Client/1.0' --header @- --json '{}'
 ```
 
 POST JSON arguments to `/api/<tool_name>` with the same bearer token and `Content-Type: application/json`. The response is the tool result. Use the [invite API](#invite-api) for `create_invite` and the [attachment routes](#attachments) for files.
@@ -60,7 +62,7 @@ HTTP also accepts `multipart/form-data` with one `file` part carrying the filena
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$AGENT_TOKEN" |
-  curl -fsS --header @- --form 'file=@report.pdf;type=application/pdf' "$SWITCHBOARD_URL/api/attachments"
+  curl -fsS --user-agent 'Switchboard-Client/1.0' --header @- --form 'file=@report.pdf;type=application/pdf' "$SWITCHBOARD_URL/api/attachments"
 ```
 
 The upload returns HTTP 201 with `id`, `filename`, `content_type`, `size_bytes`, `sha256` (hex), `encrypted`, `download_url` and `created_at`. The size and digest cover the uploaded bytes, including encryption overhead. Unused uploads become eligible for cleanup after 24 hours.
