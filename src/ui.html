@@ -1271,7 +1271,12 @@
           auth = "";
           if ($("#signin").hidden) location.reload();
         }
-        if (!res.ok) throw Error((await res.json()).error || "Request failed");
+        if (!res.ok) {
+          const details = await res.json().catch(() => ({}));
+          throw Object.assign(Error(details.error || "Request failed"), {
+            status: res.status,
+          });
+        }
         return res;
       }
       async function api(path, method, data) {
@@ -1969,13 +1974,14 @@
           URL.revokeObjectURL(img.src);
         messages.replaceChildren();
         lastMessages = [];
+        threadCursor = null;
       }
       function deliveryStatus(item) {
         const deliveries = box("row meta delivery");
         // The transcript returns one string. Recipient names can contain commas.
         if (item.delivery) {
           const parts = item.delivery.split(
-            /: (delivered|retrying|pending|failed)(?:, |$)/,
+            /: (delivered|retrying|pending|failed|cancelled)(?:, |$)/,
           );
           for (let i = 0; i + 1 < parts.length; i += 2)
             deliveries.append(
@@ -2022,12 +2028,19 @@
         return entry;
       }
       let lastThreads = [],
-        lastMessages = [];
+        lastMessages = [],
+        threadCursor = null,
+        legacyThreads = false;
       function showThreads(threads, thread, log) {
         $("#count").textContent = threads.length;
         $("#empty").hidden = !!thread;
         $("#threads").hidden = !thread;
-        if (!thread) return clearMessages();
+        if (!thread) {
+          selected = "";
+          lastThreads = [];
+          topics.replaceChildren();
+          return clearMessages();
+        }
         selected = thread.id;
         if (
           threads.length !== lastThreads.length ||
@@ -2038,9 +2051,9 @@
           )
         ) {
           topics.replaceChildren(...threads.map(topicButton));
-          lastThreads = threads;
           filterTopics();
         }
+        lastThreads = threads;
         threads.forEach((t, i) =>
           topics.children[i].setAttribute("aria-current", t.id === selected),
         );
@@ -2081,9 +2094,70 @@
         else if (pinned) messages.scrollTop = messages.scrollHeight;
       }
 
-      async function render(current, requested) {
+      function upsert(previous, changed, compare) {
+        if (!changed.length) return previous;
+        const items = new Map(previous.map((item) => [item.id, item]));
+        for (const item of changed) items.set(item.id, item);
+        return Array.from(items.values()).sort(compare);
+      }
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      function applyThreads(data) {
+        const { reset, thread_id, cursor } = data;
+        if (
+          reset ||
+          data.threads.length ||
+          data.messages.length ||
+          data.deliveries.length
+        ) {
+          const threads = reset
+            ? data.threads
+            : upsert(
+                lastThreads,
+                data.threads,
+                (a, b) =>
+                  order(b.updated_at, a.updated_at) ||
+                  order(b.created_at, a.created_at) ||
+                  order(b.id, a.id),
+              );
+          let log = reset
+            ? data.messages
+            : upsert(
+                lastMessages,
+                data.messages,
+                (a, b) => order(a.created_at, b.created_at) || a.id - b.id,
+              );
+          if (data.deliveries.length) {
+            const changes = new Map(data.deliveries.map((d) => [d.id, d]));
+            log = log.map((m) =>
+              changes.has(m.id) ? { ...m, ...changes.get(m.id) } : m,
+            );
+          }
+          showThreads(
+            threads,
+            threads.find((t) => t.id === thread_id),
+            log,
+          );
+        }
+        threadCursor = cursor;
+      }
+
+      async function render(current, requested, incremental) {
         let content;
         if (tab === "Threads") {
+          if (!legacyThreads) {
+            try {
+              const data = await api("threads/refresh", "POST", {
+                thread_id: requested || null,
+                cursor: incremental ? threadCursor : null,
+              });
+              if (current === revision) applyThreads(data);
+              return;
+            } catch (error) {
+              if (current !== revision) return;
+              if (![404, 405].includes(error.status)) throw error;
+              legacyThreads = true;
+            }
+          }
           const threads = await api("threads");
           if (current !== revision) return;
           const thread = threads.find((t) => t.id === requested) || threads[0];
@@ -2121,12 +2195,12 @@
         }
         if (current === revision) view.replaceChildren(...content);
       }
-      async function refresh(requested = selected) {
+      async function refresh(requested = selected, incremental = false) {
         const current = ++revision;
         $("#error").textContent = "";
         $("#refresh").disabled = true;
         try {
-          await render(current, requested);
+          await render(current, requested, incremental);
           return current === revision;
         } catch (error) {
           if (current === revision) report(error);
@@ -2152,7 +2226,7 @@
       navigate(tabs[0]);
       $("#empty button").onclick = () => tabs[1].click();
       $("#refresh").onclick = () => refresh();
-      setInterval(() => {
+      function pollThreads() {
         if (
           auth &&
           $("#auto").checked &&
@@ -2162,8 +2236,11 @@
           !dialog.open &&
           $("#signin").hidden
         )
-          refresh();
-      }, 10000);
+          refresh(selected, true);
+      }
+      setInterval(pollThreads, 10000);
+      document.addEventListener("visibilitychange", pollThreads);
+      $("#auto").onchange = pollThreads;
     </script>
   </body>
 </html>
