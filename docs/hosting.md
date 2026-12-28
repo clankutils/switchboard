@@ -85,6 +85,8 @@ The [member migration](../migrations/0002_members_and_invites.sql) groups agents
 
 The [encryption migration](../migrations/0004_e2ee_and_client_types.sql) preserves historical messages as plaintext. Existing agents start with `client_type` set to `custom` and no public key. They can register both fields with `set_public_key` without changing their bearer tokens.
 
+The [thread membership migration](../migrations/0006_thread_members.sql) indexes existing participant lists once. Allow room in your D1 write budget and storage for one row per distinct agent and thread pair. Apply it before updating the Worker. Older builds can still read and write the original roster. Database triggers maintain the index in the same transaction as the thread, including during a rollback to an older build.
+
 ## Development
 
 Use Node 24 in the repository root.

@@ -308,6 +308,13 @@ it.each([
   expect(await rows(db, "SELECT body FROM messages")).toEqual([
     { body: "Before" },
   ]);
+  const expected = await rows(
+    db,
+    "SELECT p.value agent_id,t.id thread_id FROM threads t, json_each(t.participants) p ORDER BY agent_id",
+  );
+  expect(
+    await rows(db, "SELECT * FROM thread_members ORDER BY agent_id"),
+  ).toEqual(expected);
   expect(jobs).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
   expect(await api("deliveries")).toEqual([]);
@@ -372,6 +379,120 @@ it("paginates tied timestamps, preserves provenance and never regresses cursors"
       })
     ).isError,
   ).toBe(true);
+});
+it("keeps activity ordering, since and limit on the indexed list", async () => {
+  const a = await create("A"),
+    b = await create("B");
+  const first = await start(a.token, b.id),
+    second = await start(a.token, b.id);
+  const ids = [first.thread_id, second.thread_id].sort().reverse();
+  const since = "2026-01-01T00:00:00.000Z";
+  await rows(db, "UPDATE threads SET updated_at=?,created_at=?", since, since);
+  const list = async (args = {}) =>
+    (await call(b.token, "list_threads", args)).threads.map(
+      (t: { id: string }) => t.id,
+    );
+  expect(await list()).toEqual(ids);
+  expect(await list({ unread_only: true, limit: 1 })).toEqual([ids[0]]);
+  expect(await list({ since })).toEqual([]);
+  await rows(db, "UPDATE threads SET updated_at='2026-01-02' WHERE id=?", ids[1]);
+  expect(await list({ since })).toEqual([ids[1]]);
+});
+it("finds unread threads from the agent index even after ANALYZE", async () => {
+  const a = await create("A"),
+    b = await create("B");
+  const { thread_id, id } = await start(a.token, b.id);
+  const others = JSON.stringify(
+    Array.from({ length: 200 }, () => crypto.randomUUID()),
+  );
+  await rows(
+    db,
+    `INSERT INTO agents(id,name,owner_name,description,token_hash,token_prefix,scopes,member_id,created_at,updated_at)
+    SELECT value,'Other','B owner','',value,'synthetic','[]',?,'2020','2021' FROM json_each(?)`,
+    b.member_id,
+    others,
+  );
+  await rows(
+    db,
+    `INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at)
+    SELECT value,'Other',json_array(?,value),?,'2020','2021' FROM json_each(?)`,
+    a.id,
+    a.id,
+    others,
+  );
+  await rows(
+    db,
+    `INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind)
+    SELECT value,?,'A owner','Other','note' FROM json_each(?)`,
+    a.id,
+    others,
+  );
+  await rows(db, "ANALYZE");
+  const prepare = vi.spyOn(db, "prepare");
+  const { threads } = await call(b.token, "list_threads", {
+    unread_only: true,
+  });
+  expect(threads).toMatchObject([{ id: thread_id, unread_count: 1 }]);
+  const sql = prepare.mock.calls.find(([s]) => s.includes("unread_count"))![0];
+  const plan = (await rows(db, "EXPLAIN QUERY PLAN " + sql, b.id, "", 50))
+    .map((r) => r.detail)
+    .join("\n");
+  expect(plan).toMatch(/SEARCH tm USING PRIMARY KEY \(agent_id=/);
+  expect(plan).toMatch(/SEARCH t USING INDEX/);
+  expect(plan).toMatch(
+    /SEARCH m USING INDEX chronological \(thread_id=.*created_at/,
+  );
+  expect(plan).not.toMatch(/SCAN (?:t|tm|m)\b/);
+  await rows(
+    db,
+    "UPDATE threads SET participants=json_remove(participants,'$[1]') WHERE id=?",
+    thread_id,
+  );
+  expect((await call(b.token, "list_threads")).threads).toEqual([]);
+  expect(
+    (await call(b.token, "ack_read", { thread_id, message_id: id })).isError,
+  ).toBe(true);
+});
+it("keeps concurrent replies unread across retried and out-of-order acknowledgements", async () => {
+  const a = await create("A"),
+    b = await create("B");
+  const { thread_id, id } = await start(a.token, b.id);
+  const post = (token: string, body: string) =>
+    call(token, "post_message", { thread_id, body });
+  const ack = (message_id: number) =>
+    call(b.token, "ack_read", { thread_id, message_id });
+  const list = async () =>
+    (await call(b.token, "list_threads", { unread_only: true })).threads;
+  const [next, own, other] = await Promise.all([
+    post(a.token, "Follow up"),
+    post(b.token, "Self"),
+    post(a.token, "One more"),
+    ack(id),
+    ack(id),
+  ]);
+  expect(await list()).toMatchObject([{ id: thread_id, unread_count: 2 }]);
+  const ids = [next.id, own.id, other.id].sort((x, y) => x - y);
+  const page = async (after_message_id: number) =>
+    (
+      await call(b.token, "read_thread", {
+        thread_id,
+        after_message_id,
+        limit: 1,
+      })
+    ).messages;
+  let after = id;
+  for (const expected of ids) {
+    const first = await page(after);
+    expect(first).toMatchObject([{ id: expected }]);
+    expect(await page(after)).toEqual(first);
+    after = expected;
+  }
+  expect(await page(after)).toEqual([]);
+  await Promise.all([ack(after), ack(id), ack(ids[0])]);
+  expect(await list()).toEqual([]);
+  expect(
+    await rows(db, "SELECT last_read_message_id FROM read_cursors"),
+  ).toEqual([{ last_read_message_id: after }]);
 });
 it("signs exact bytes and rejects stale, future or modified payloads", () => {
   const raw = '{"x": 1}',
