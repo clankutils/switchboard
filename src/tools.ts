@@ -82,6 +82,14 @@ export const tools = (Object.keys(schemas) as Name[]).map((name) => ({
 export const participantList = `(SELECT json_group_array(json_object('id',id,'name',name,'status',status,'member_id',member_id,'member_name',owner_name,'owner_name',owner_name)) FROM agents WHERE id IN (SELECT value FROM json_each(t.participants))) participants`;
 export const transcript = `SELECT m.*,a.member_id,a.owner_name member_name,a.name sender_agent_name,m.sender_human_name owner_name
  FROM messages m JOIN agents a ON a.id=m.sender_agent_id`;
+// Start from this agent's memberships even if SQLite has statistics for
+// a relay with many more threads. The range uses the chronological index.
+const inbox = `FROM thread_members tm CROSS JOIN threads t ON t.id=tm.thread_id
+ LEFT JOIN read_cursors c ON c.agent_id=tm.agent_id AND c.thread_id=tm.thread_id
+ LEFT JOIN messages r ON r.id=c.last_read_message_id`;
+const unread = `FROM messages m WHERE m.thread_id=tm.thread_id
+ AND (m.created_at,m.id)>(coalesce(r.created_at,''),coalesce(r.id,0))
+ AND m.sender_agent_id<>tm.agent_id`;
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ToolError(message);
 }
@@ -191,23 +199,18 @@ export async function call(
         encrypted: number;
       }>(
         db,
-        `SELECT * FROM (
- SELECT t.id,t.topic,t.status,t.updated_at,t.created_at,
+        `SELECT t.id,t.topic,t.status,t.updated_at,t.created_at,
  ${participantList},
  last.encrypted,
  CASE WHEN last.encrypted THEN '[Encrypted message]' ELSE substr(last.body,1,160) END last_message_preview,
- (SELECT count(*) FROM messages m WHERE m.thread_id=t.id AND m.sender_agent_id<>?
- AND (m.created_at,m.id)>(coalesce(r.created_at,''),coalesce(r.id,0))) unread_count
- FROM threads t LEFT JOIN read_cursors c ON c.thread_id=t.id AND c.agent_id=?
- LEFT JOIN messages r ON r.id=c.last_read_message_id
+ (SELECT count(*) ${unread}) unread_count
+ ${inbox}
  LEFT JOIN messages last ON last.id=(SELECT id FROM messages WHERE thread_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
- WHERE ? IN (SELECT value FROM json_each(t.participants)) AND t.updated_at>?)
- WHERE unread_count>=? ORDER BY updated_at DESC,created_at DESC,id DESC LIMIT ?`,
-        a.id,
-        a.id,
+ WHERE tm.agent_id=? AND t.updated_at>?
+ ${args.unread_only ? `AND EXISTS (SELECT 1 ${unread})` : ""}
+ ORDER BY t.updated_at DESC,t.created_at DESC,t.id DESC LIMIT ?`,
         a.id,
         args.since ? new Date(args.since).toISOString() : "",
-        args.unread_only ? 1 : 0,
         args.limit ?? 50,
       );
       return {

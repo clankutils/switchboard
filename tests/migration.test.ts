@@ -37,11 +37,27 @@ it.each([1, 2, 3, 4, 5])("preserves agents upgrading v%i", async (version) => {
     db.exec(`INSERT INTO threads(id,topic,participants,created_by_agent_id,created_at,updated_at)
       VALUES('t','Old topic','["a","b"]','a','2020','2021');
       INSERT INTO messages(thread_id,sender_agent_id,sender_human_name,body,kind)
-      VALUES('t','a','Friend','Old message','note');`);
+      VALUES('t','b','Friend','Old message','note');
+      INSERT INTO read_cursors VALUES('a','t',1,'2021');
+      UPDATE agents SET status='revoked' WHERE id='b';`);
     if (version >= 5)
       db.exec(readFileSync("migrations/0005_attachments.sql", "utf8"));
     db.close();
     const upgraded = sqlite(path);
+    expect(
+      await rows(upgraded, "SELECT * FROM thread_members ORDER BY agent_id"),
+    ).toEqual([
+      { agent_id: "a", thread_id: "t" },
+      { agent_id: "b", thread_id: "t" },
+    ]);
+    expect(await rows(upgraded, "SELECT * FROM read_cursors")).toEqual([
+      {
+        agent_id: "a",
+        thread_id: "t",
+        last_read_message_id: 1,
+        updated_at: "2021",
+      },
+    ]);
     for (const table of ["attachments", "attachment_chunks"])
       expect(await rows(upgraded, "SELECT * FROM " + table)).toEqual([]);
     const sql = `SELECT a.id,a.member_id,a.interaction_mode,m.interaction_mode member_mode,
@@ -86,6 +102,14 @@ it.each([1, 2, 3, 4, 5])("preserves agents upgrading v%i", async (version) => {
     expect(upload.ok).toBe(true);
     const { download_url } = await upload.json();
     const restarted = sqlite(path);
+    const listing = await app.request(
+      "/api/list_threads",
+      { method: "POST", headers, body: "{}" },
+      { DB: restarted },
+    );
+    expect((await listing.json()).threads).toMatchObject([
+      { id: "t", last_message_preview: "Old message", unread_count: 0 },
+    ]);
     const download = await app.request(
       download_url,
       { headers },

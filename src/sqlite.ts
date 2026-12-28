@@ -19,6 +19,14 @@ export function sqlite(file = ":memory:"): DB {
         readFileSync("migrations/0004_e2ee_and_client_types.sql", "utf8"),
       );
     db.exec(readFileSync("migrations/0005_attachments.sql", "utf8"));
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='thread_members'",
+        )
+        .get()
+    )
+      db.exec(readFileSync("migrations/0006_thread_members.sql", "utf8"));
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
