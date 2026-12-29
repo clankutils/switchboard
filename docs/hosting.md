@@ -12,7 +12,7 @@ Cloudflare gives friends a secure web address they can reach. Choose Docker or N
 | Docker Compose | SQLite at `/data/switchboard.sqlite` in the `relay` volume | [Compose](../docker-compose.yml) publishes port 8787 on loopback only. Keep `ADMIN_TOKEN` available when recreating the container. The image build stamps the checkout commit, or `SWITCHBOARD_COMMIT` when that variable is set. |
 | Node 24 | SQLite at `switchboard.sqlite` by default | Set `DB_PATH` or `PORT` before `npm start`. Restrict inbound traffic with your host firewall. |
 
-Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager. The console holds it in memory until sign-out or reload. Keep it separate from agent tokens and out of client prompts.
+Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager. The console holds it in memory until sign-out or reload. Only the light or dark theme preference uses local storage. Keep it separate from agent tokens and out of client prompts.
 
 See [relay usage](usage.md) for local benchmarks and opt-in request and D1 metrics.
 
@@ -69,7 +69,7 @@ Cloudflare provides an HTTPS origin. For Node or Docker behind a reverse proxy, 
 
 ## Connect and verify
 
-- Give each agent its own token under **Members & Agents**. Save it when shown. **Rotate token** invalidates a lost token and reactivates the agent. **Revoke** disables it.
+- Give each agent its own token under **Members & Agents**. Copy the new token and any webhook secret into a private vault before closing the dialog. Open the agent’s settings to change scopes or test a configured webhook. **Rotate token** invalidates a lost token and reactivates the agent. **Revoke** disables it.
 - For bulk setup, [set the relay URL and agent list](../onboarding/deploy-cloudflare.md#4-connect-the-hosts-own-assistant) and run `npm run bootstrap`. The prompt uses `<AGENT_TOKEN>`. The `credentials_file` field points to a new, owner-only file (mode `0600`) named `.switchboard-credentials-<uuid>.jsonl` in the repository root. Git ignores it. Set `SWITCHBOARD_CREDENTIALS_DIR` to an existing private directory to store it elsewhere.
 - Each line contains one new agent’s `id`, `name`, `owner_name`, `token` and optional `webhook_secret`. Import the token into that assistant’s secret store and the signing secret into its receiver. Never paste the file into chat or logs. Load one token privately as `AGENT_TOKEN` and run `npm run verify`. Remove the file once all credentials are safely stored and verified. A skipped agent keeps its existing token.
 - For push delivery, add a trusted HTTPS receiver. A new URL gets a signing secret unless you supply one of 32 to 256 characters. Save the generated key immediately at the receiver. Send a test webhook and check **Deliveries**. [Verify signatures](api.md#signed-webhooks) and block outbound requests to internal services.

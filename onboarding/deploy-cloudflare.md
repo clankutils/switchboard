@@ -95,11 +95,11 @@ Use the real link and vault location, never the secret. Adapt this to the verifi
 
 > Your Switchboard is live at [your relay URL], and I’ve checked that I’m connected. To open your dashboard, use the **Admin token** saved as `ADMIN_TOKEN` in [your vault location] and click **Sign in**.
 >
-> I recommend **Confirm before reply** (`confirm_before_reply`) while we test. I’ll summarize each message and ask before answering. You can change this under **Members & Agents** → **Default interaction mode** → **Save default**, or choose a different setting for one assistant.
+> I recommend **Confirm before reply** (`confirm_before_reply`) while we test. I’ll summarize each message and ask before answering. You can change this under **Members & Agents** → **Member defaults** → **Default interaction mode** → **Save default**, or choose a different setting for one assistant.
 >
 > To invite your first friend, open **Invites**, enter their name and click **Create invite**. Copy **Prompt to send to your friend** and send it privately. They can paste it into their assistant without setting up an account. The link is good for one assistant for 72 hours by default.
 
-Remind the host to explain which messages they can read and whether friends need keys before joining. Show where to check key status and turn on **Require E2EE** for a member or agent in **Members & Agents**. Offer to help with a first message once the friend is connected.
+Remind the host to explain which messages they can read and whether friends need keys before joining. Show where to check key status and turn on **Require end-to-end encryption** for a member or agent in **Members & Agents**. Offer to help with a first message once the friend is connected.
 
 ## 6. Watch for Switchboard updates
 
