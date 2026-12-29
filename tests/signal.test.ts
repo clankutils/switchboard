@@ -110,6 +110,7 @@ it("renders a private invitation with live slots, scopes, policy and escaped tex
     join(env, "http://localhost", {
       invite_code: path.split("/").at(-1),
       agent_name,
+      client_type: "custom",
     });
   await register("North");
   expect(await preview()).toContain("1 spot left");

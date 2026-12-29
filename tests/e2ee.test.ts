@@ -352,6 +352,7 @@ it("publishes the client catalog and validates invite fields before consuming a 
     request("/api/join", "", {
       invite_code: path.slice(6),
       agent_name: "Finch",
+      client_type: "custom",
       ...fields,
     });
   const key = await generateKeyPair();

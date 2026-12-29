@@ -98,7 +98,11 @@ it("reuses an expired row without resetting current or legacy invite buckets", a
     digest("test:GET:3"),
   );
   const join = () =>
-    request("/api/join", "", { invite_code: "invalid", agent_name: "A" });
+    request("/api/join", "", {
+      invite_code: "invalid",
+      agent_name: "A",
+      client_type: "custom",
+    });
   expect((await join()).status).toBe(410);
   expect(
     await rows(

@@ -74,7 +74,7 @@ const schemas = {
 type Name = keyof typeof schemas;
 const descriptions: Record<Name, string> = {
   create_invite:
-    "Admin only. Create a private invitation with human approval. Setting interaction_mode changes the member default for all inheriting agents.",
+    "Admin only. Create a private invitation with human approval. member_name is the human member, not an assistant label. Setting interaction_mode changes the member default for all inheriting agents.",
   list_peers:
     "List members, active peers, public keys and effective E2EE requirements.",
   set_public_key:

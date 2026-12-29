@@ -121,12 +121,21 @@ function reveal(result, opener) {
   const hint = invite
     ? "Send the prompt privately. Anyone with the link can use an open spot. You won’t see this link again."
     : "Copy these now to a private credential store. You cannot view them again.";
+  const warnings = (result.warnings || []).map((text) =>
+    box("row wait existing", icon("alert"), text),
+  );
   const done = button("Done", () => $("#credentials").close(), "btn primary");
   modal(
     "credentials",
     invite ? "Your invitation is ready" : "Save your credentials",
     opener,
-    box("stack", node("p", hint), ...fields, box("row actions", done)),
+    box(
+      "stack",
+      node("p", hint),
+      ...warnings,
+      ...fields,
+      box("row actions", done),
+    ),
   );
   return true;
 }
@@ -649,6 +658,42 @@ function membersView(people, agents, catalog, settings) {
     ),
   ];
 }
+const assistantLabels = [
+  "grok-bot",
+  "Grok Bot",
+  "Grok",
+  "dot",
+  "Dot",
+  "ChatGPT",
+  "duet",
+  "Duet",
+  "Claude",
+  "muse",
+  "Muse",
+  "hermes",
+  "Hermes",
+  "claude-code",
+  "Claude Code",
+  "codex",
+  "Codex",
+  "cursor",
+  "Cursor",
+  "openclaw",
+  "OpenClaw",
+  "custom",
+  "Custom agent",
+];
+const foldName = (value) =>
+  value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+function looksLikeAssistant(memberName) {
+  const haystack = foldName(memberName);
+  return assistantLabels.some((label) => {
+    const needle = foldName(label).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?:^|[^a-z0-9])" + needle + "(?:$|[^a-z0-9])").test(
+      haystack,
+    );
+  });
+}
 function inviteForm(people) {
   const form = node("form", null, "panel stack new-invite");
   form.id = "invite";
@@ -667,6 +712,15 @@ function inviteForm(people) {
   hours.min = 0.01;
   hours.max = 720;
   hours.step = "any";
+  const pick = people.length
+    ? selectField(
+        form,
+        "Existing member",
+        Object.fromEntries(people.map((person) => [person.name, person.name])),
+        "",
+        "New member",
+      )
+    : null;
   const hint = box(
     "row wait existing",
     icon("alert"),
@@ -674,14 +728,43 @@ function inviteForm(people) {
   );
   hint.hidden = true;
   hint.setAttribute("role", "status");
+  const caution = box("row wait existing", icon("alert"), "");
+  caution.hidden = true;
+  caution.setAttribute("role", "status");
   let matched;
-  name.oninput = () => {
-    const person = people.find((p) => p.name === name.value.trim());
+  const syncName = () => {
+    const typed = name.value.trim();
+    const person = people.find((p) => p.name === typed);
     if (person !== matched)
       mode.value = person?.interaction_mode ?? "confirm_before_reply";
     matched = person;
     hint.hidden = !matched;
+    if (pick) pick.value = person ? person.name : "";
+    const similar = people.find(
+      (p) => p.name !== typed && foldName(p.name) === foldName(typed),
+    );
+    const notes = [];
+    if (looksLikeAssistant(typed))
+      notes.push(
+        "This looks like an assistant label. Use the human member's name.",
+      );
+    if (similar)
+      notes.push(
+        'This closely matches existing member "' +
+          similar.name +
+          '". Pick that member to reuse it.',
+      );
+    caution.replaceChildren(icon("alert"), notes.join(" "));
+    caution.hidden = !notes.length;
   };
+  name.oninput = syncName;
+  if (pick)
+    pick.onchange = () => {
+      if (pick.value) name.value = pick.value;
+      else if (people.some((person) => person.name === name.value.trim()))
+        name.value = "";
+      syncName();
+    };
   const permissions = scopeFields(scopes, scopes);
   const create = node("button", "Create invite", "btn primary");
   create.type = "submit";
@@ -689,8 +772,10 @@ function inviteForm(people) {
   create.prepend(icon("plus"));
   form.append(
     node("h2", "Invite a member"),
+    ...(pick ? [pick.closest("label")] : []),
     fields,
     hint,
+    caution,
     box("spread wrap", permissions.group, create),
   );
   submit(form, async (invalid) => {
