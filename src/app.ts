@@ -7,6 +7,7 @@ import {
   invites,
   join,
   skillPath,
+  unavailableInvite,
 } from "./invites";
 import { a2aUrls, mountA2A } from "./a2a";
 import { adminMessages, refreshThreads } from "./dashboard";
@@ -47,7 +48,13 @@ import { mcp, tools, version } from "./mcp";
 import { getAttachment, maxBytes, uploadAttachment } from "./attachments";
 import { versionPayload } from "./version";
 import { deliver, webhookInfo } from "./webhooks";
-import ui from "./ui.html?raw";
+import { assets, page } from "./signal";
+import host from "./ui.html?raw";
+import controls from "./ui/icons.html?raw";
+import styles from "./ui/dashboard.css?raw";
+import threads from "./ui/threads.js?raw";
+import management from "./ui/management.js?raw";
+import dashboard from "./ui/dashboard.js?raw";
 import protocol from "./skill.md?raw";
 import generic from "../onboarding/generic-mcp.md?raw";
 import webhook from "../onboarding/webhook.md?raw";
@@ -97,7 +104,16 @@ app.onError((err, c) => {
   console.error(err.name);
   return c.json({ error: "Internal error" }, 500);
 });
+const ui = page(host, styles, [threads, management, dashboard], controls);
 app.get("/", (c) => c.html(ui));
+app.get("/assets/:file", (c) => {
+  const asset = assets.get(c.req.param("file"));
+  if (!asset) return c.notFound();
+  c.header("Cache-Control", "public, max-age=31536000, immutable");
+  c.header("Content-Type", asset.type);
+  c.header("X-Content-Type-Options", "nosniff");
+  return c.body(asset.body);
+});
 app.get(skillPath, (c) =>
   c.body(protocol, 200, { "Content-Type": "text/markdown; charset=utf-8" }),
 );
@@ -248,19 +264,38 @@ app.get("/api/threads/:id", authenticate, async (c) => {
 });
 app.use("/join/*", joinLimit);
 app.use("/api/join", joinLimit);
+function invitationError(
+  c: Context<Env>,
+  error: string,
+  status: 404 | 410 | 429,
+) {
+  const format = c.req.query("format");
+  const accept = c.req.header("Accept") ?? "";
+  const html =
+    format === "html" ||
+    (!format &&
+      accept.includes("text/html") &&
+      !/application\/json|text\/(markdown|plain)/.test(accept));
+  if (c.req.method === "GET" && c.req.path.startsWith("/join/") && html)
+    return c.html(
+      unavailableInvite(status === 429 ? "limited" : error),
+      status,
+    );
+  return c.json({ error }, status);
+}
 async function joinLimit(c: Context<Env>, next: () => Promise<void>) {
   c.header("Referrer-Policy", "no-referrer");
   const client =
     c.env.CLIENT_IP ?? c.req.header("CF-Connecting-IP") ?? "unknown";
   if (!(await allowJoin(c.env.DB, client, c.req.method)))
-    return c.json({ error: "Rate limit reached" }, 429);
+    return invitationError(c, "Rate limit reached", 429);
   await next();
 }
 app.get("/join/:code", async (c) => {
   const code = c.req.param("code");
   const [invite] = await invites(c.env.DB, code);
   if (!invite || invite.status !== "active")
-    return c.json({ error: invite?.status ?? "invalid" }, invite ? 410 : 404);
+    return invitationError(c, invite?.status ?? "invalid", invite ? 410 : 404);
   const result = instructions(
     originOf(c),
     code,

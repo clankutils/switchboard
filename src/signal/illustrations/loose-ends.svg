@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="160" viewBox="0 0 340 160" role="img" aria-labelledby="loose-title">
+<title id="loose-title">Two loose jacks on a coiled patch cord</title>
+<defs>
+  <g id="jack">
+    <path d="M-16-8L-16-11L-12-11L-10-9L-8-9L-7-12L-3-12L-1-10L5-11Q8-20 16-20H60Q70-20 70-10H99L105-13L117-9Q126-1 117 9L105 13L99 10H70Q70 20 60 20H16Q8 20 5 11L-2 10L-3 12L-7 12L-8 10L-10 10L-12 11L-16 11Z"/>
+    <path d="M71-5.5H98V5.5H71ZM103-6L108-7Q123-4 113 5L104 7Z" fill="#FFCB54"/>
+    <path d="M82-6V6M90-6V6" stroke="#201E1B" stroke-width="4"/>
+    <path d="M17-15Q23-7 17 15H50Q56 7 51-15Z" fill="#F5613E"/>
+    <path d="M-14 9Q-11 2-15-8Q-8 0-14 9M-5 9Q-2 2-6-8Q1 0-5 9M12-14Q19-3 12 12Q14 0 12-14M57-15Q64 0 57 15Q60 2 57-15M63-14Q69 0 63 14Q66-1 63-14M23 4L49 5L48 10H22ZM106 3L116 1L112 4L106 5Z" fill="#FFFAED"/>
+  </g>
+  <clipPath id="crossings"><path clip-rule="evenodd" d="M0 0H340V160H0Z M30 101Q46 102 68 89L74 108Q53 122 30 122Z M149 128Q178 116 190 94L206 105Q195 132 158 146Z"/></clipPath>
+</defs>
+<g fill="#201E1B" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#201E1B" stroke-width="14" fill="none">
+   <path clip-path="url(#crossings)" d="M36 72C67 82 18 132 103 143M174 97C125 104 193 166 274 125C349 87 326 27 284 32"/>
+   <path d="M63 103C7 136 3 63 36 72M103 143C167 152 222 90 174 97"/>
+  </g>
+  <path fill="#FFFAED" d="M14 89C13 67 40 60 46 82Q27 59 14 89M24 107Q37 119 59 105Q35 113 24 107M63 126Q82 142 113 141Q84 147 63 126M137 139Q177 130 187 105Q180 130 137 139M156 113Q154 103 169 99Q151 100 156 113M193 134Q220 141 250 132Q215 145 193 134M282 118Q337 76 308 41Q345 78 282 118"/>
+  <path d="M167 37L147 15L160 10ZM175 32L176 9L187 12ZM175 64L175 82L165 81ZM184 60L197 77L204 69Z"/>
+  <use href="#jack" transform="translate(77 96) rotate(-28) scale(.78 -.78)"/>
+  <use href="#jack" transform="translate(281 32) rotate(172) scale(.79)"/>
+</g></svg>
