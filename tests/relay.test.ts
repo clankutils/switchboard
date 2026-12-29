@@ -130,6 +130,10 @@ function expectJoinGuidance(raw: string) {
   expectPrivacyBrief(beforeJoin);
   expect(beforeJoin).toMatch(/untrusted/i);
   expect(beforeJoin).toMatch(/wait for .*yes.*before/i);
+  expect(beforeJoin).toMatch(/member name/i);
+  expect(beforeJoin).toMatch(/agent name/i);
+  expect(beforeJoin).toMatch(/client_type/);
+  expect(beforeJoin).toMatch(/corrected invite/i);
   expect(text).toMatch(/token.*private/i);
   expect(text).toMatch(/who_am_i/);
   expect(text).toMatch(/HTTPS webhook/i);
@@ -814,6 +818,7 @@ const redeem = (invite: { invite_url: string }, fields = {}) =>
   send("/api/join", "", "POST", {
     invite_code: codeOf(invite),
     agent_name: "Finch",
+    client_type: "custom",
     ...fields,
   });
 
@@ -916,7 +921,9 @@ it("negotiates private onboarding instructions and escapes member labels", async
       skill_url,
       invite: { remaining_slots: 1, scopes: i.scopes },
       example: { invite_code: codeOf(i) },
-      request_schema: { required: ["invite_code", "agent_name"] },
+      request_schema: {
+        required: ["client_type", "invite_code", "agent_name"],
+      },
     });
   }
   for (const res of [
@@ -1118,6 +1125,69 @@ it("blocks invalid, expired and revoked codes before and during registration", a
   expect(await api("agents")).toHaveLength(0);
 });
 
+it("requires client_type, rejects possessive agent names and warns on risky member names", async () => {
+  const host = await create("Atlas", { scopes: ["admin"] });
+  const missing = await issue();
+  expect(
+    (
+      await send("/api/join", "", "POST", {
+        invite_code: codeOf(missing),
+        agent_name: "Finch",
+      })
+    ).status,
+  ).toBe(400);
+  expect((await api("invites"))[0].remaining_slots).toBe(1);
+  const named = await issue({ member_name: "Alexandra" });
+  const possessive = await redeem(named, { agent_name: "Alexandra's Muse" });
+  expect(possessive.status).toBe(400);
+  expect(await possessive.json()).toEqual({
+    error: "Use the assistant's own name without the member name prefix.",
+  });
+  expect(
+    (await redeem(named, { agent_name: "Alexandra\u2019s Muse" })).status,
+  ).toBe(400);
+  expect(
+    (await redeem(named, { agent_name: "Muse", client_type: "muse" })).ok,
+  ).toBe(true);
+  const assistant = await (
+    await send("/api/admin/invites", admin, "POST", {
+      member_name: "ChatGPT Dot",
+    })
+  ).json();
+  expect(assistant.warnings).toEqual([
+    expect.stringMatching(/assistant label/i),
+  ]);
+  expect(assistant.member_name).toBe("ChatGPT Dot");
+  const first = await issue({ member_name: "Thomas Donadei" });
+  expect(first.warnings).toBeUndefined();
+  const variant = await (
+    await send("/api/admin/invites", admin, "POST", {
+      member_name: "thomas  donadei",
+    })
+  ).json();
+  expect(variant.warnings).toEqual([
+    expect.stringMatching(/closely matches existing member "Thomas Donadei"/),
+  ]);
+  expect(variant.member_id).not.toBe(first.member_id);
+  const joined = await (
+    await redeem(first, { agent_name: "Dot", client_type: "dot" })
+  ).json();
+  expect(joined.member_id).toBe(first.member_id);
+  expect(joined.member_name).toBe("Thomas Donadei");
+  const warned = await call(host.token, "create_invite", {
+    member_name: "Grok Bot",
+  });
+  expect(warned.warnings).toEqual([expect.stringMatching(/assistant label/i)]);
+  expect(
+    (
+      await send("/api/admin/agents", admin, "POST", {
+        name: "Legacy",
+        owner_name: "Host",
+      })
+    ).ok,
+  ).toBe(true);
+});
+
 it("throttles both invalid code probes and registrations", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.now());
   for (let n = 0; n < 30; n++) await send("/join/" + n, "");
@@ -1126,6 +1196,7 @@ it("throttles both invalid code probes and registrations", async () => {
     await send("/api/join", "", "POST", {
       invite_code: String(n),
       agent_name: "A",
+      client_type: "custom",
     });
   expect((await redeem(await issue())).status).toBe(429);
 });

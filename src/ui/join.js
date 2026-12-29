@@ -14,7 +14,10 @@ const details = document.getElementById("capabilities");
 const canRead = select.dataset.scopes.split(", ").includes("read");
 const required = select.dataset.required === "true";
 const promptBase = message.textContent;
-const original = promptBase + (required ? " " + $("#policy").textContent : "");
+const original =
+  promptBase +
+  (required ? " " + $("#policy").textContent : "") +
+  " Confirm with me that the member name is the person you belong to, your own short agent name, and your client_type before joining.";
 message.textContent = original;
 for (const client of clients) select.add(new Option(client.label, client.id));
 document.getElementById("client-choice").hidden = false;
@@ -58,7 +61,7 @@ select.onchange = () => {
     .join(" ");
   message.textContent =
     (incompatible ? promptBase : original) +
-    ` If you are ${client.label}, use client_type "${client.id}". ${keys} ${delivery}`;
+    ` If you are ${client.label}, use client_type "${client.id}". Confirm the member name, your own agent name and that client_type with your human before joining. ${keys} ${delivery}`;
 };
 $("#copy").onclick = async () => {
   try {
