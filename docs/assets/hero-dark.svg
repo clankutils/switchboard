@@ -1,75 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="286" viewBox="0 0 820 286" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif" fill="#F5F8FF" text-anchor="middle">
-  <title id="title">Two providers, one self-hosted Switchboard relay</title>
-  <desc id="desc">You host Switchboard on Workers and D1. Your assistant Atlas uses MCP. A friend joins by private link and connects Finch over HTTP. Both assistants can receive signed notifications and follow their owners’ reply settings.</desc>
-  <style>
-    @media (max-width: 600px) {
-      .role, .protocol { font-size: 22px }
-      .event, .provider, .options { font-size: 18px }
-      .name { font-size: 26px }
-      .name, .provider { transform: translateY(12px) }
-      .wide { display: none }
-    }
-  </style>
-  <rect x=".5" y=".5" width="819" height="285" rx="16" fill="#111928" stroke="#303E56"/>
-  <g class="role" font-size="14" font-weight="bold" letter-spacing="1.5" fill="#B2BFD6">
-    <text x="110" y="40">HOST</text>
-    <text x="410" y="40">SELF-HOSTED RELAY</text>
-    <text x="710" y="40">FRIEND</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="324" viewBox="0 0 1600 324" role="img" aria-labelledby="banner">
+  <title id="banner">Switchboard</title>
+  <rect width="1600" height="324" fill="#FFCB54"/>
+  <rect width="1056" height="324" fill="#26231F"/>
+  <g transform="translate(92 94)">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 871 136" width="871" height="136"><title>Switchboard • display-reverse</title><g transform="translate(0 8)"><g transform="rotate(-12 64 64)"><path d="M63 22H43C9 22 10 63 43 64H85C118 65 119 106 85 106H65" fill="none" stroke="#FFFAED" stroke-width="18"/><path fill="#FFFAED" d="M89 16H108Q112 11 117 14L123 19Q126 22 123 25L117 30Q112 33 108 28H89ZM55 17Q55 13 60 12L68 9H90Q95 9 95 14V30Q95 35 90 35H68L60 32Q55 31 55 27Z" /><path fill="#F5613E" d="M67 14H84V30H67ZM87 14H90V30H87Z" /><g transform="rotate(180 64 64)"><path fill="#FFFAED" d="M89 16H108Q112 11 117 14L123 19Q126 22 123 25L117 30Q112 33 108 28H89ZM55 17Q55 13 60 12L68 9H90Q95 9 95 14V30Q95 35 90 35H68L60 32Q55 31 55 27Z" /><path fill="#F5613E" d="M67 14H84V30H67ZM87 14H90V30H87Z" /></g></g><g transform="translate(145 14)"><g transform="translate(17 4) skewX(-9)"><path fill="#FFFAED" d="M2 76Q3 71 12 62Q15 59 19 62C30 71 46 71 46 65C46 57 3 58 3 29C3 9 23 -2 43 -2C56 -2 70 3 70 9Q70 14 61 26Q59 29 55 27C44 20 30 21 30 27C30 35 73 35 72 63C71 86 49 95 29 93C12 92 -1 84 2 76Z" transform="translate(0)" fill-rule="evenodd"/><path fill="#FFFAED" d="M1 34Q0 29 5 28L21 25Q26 24 26 30L27 65L37 31Q38 27 43 27H54Q58 27 58 32L60 65Q66 46 66 29Q66 24 72 25L85 27Q90 28 89 34Q86 63 72 87Q70 91 62 91H52Q45 91 45 86L43 64L35 87Q34 91 26 91H15Q10 91 9 85Z" transform="translate(75)" fill-rule="evenodd"/><circle cx="182" cy="10" r="13" fill="#FFFAED"/><circle cx="182" cy="10" r="8" fill="#F5613E"/><path fill="#FFFAED" d="M-4 -2L-16 -8L-11 -15ZM7 -8L2 -23L11 -24ZM21 -8L28 -22L35 -17Z" transform="translate(169)"/><path fill="#FFFAED" d="M1 32Q1 28 5 28L22 27Q26 27 26 31L26 87Q26 91 22 91H5Q1 91 1 87Z" transform="translate(169)" fill-rule="evenodd"/><path fill="#FFFAED" d="M9 28V16Q9 13 13 12L28 7Q34 5 34 11V27L45 26Q48 26 48 30V43Q48 47 44 47H34V63Q34 73 43 69Q47 67 48 72L50 84Q51 89 40 92C23 96 9 90 9 71V48H5Q1 48 1 44V33Q1 29 5 29Z" transform="translate(200)" fill-rule="evenodd"/><path fill="#FFFAED" d="M54 32Q57 35 49 47Q46 52 42 49C32 43 24 53 26 63Q28 76 46 68Q50 66 51 71L55 81Q57 86 51 89C31 99 1 91 1 60C1 34 31 13 54 32Z" transform="translate(250)" fill-rule="evenodd"/><path fill="#FFFAED" d="M1 7Q1 3 5 3L20 1Q25 0 25 5V34C39 18 62 22 62 48V87Q62 91 58 91H43Q38 91 38 87V55Q38 44 25 52V87Q25 91 21 91H5Q1 91 1 87Z" transform="translate(310)" fill-rule="evenodd"/><path fill="#FFFAED" d="M2 6Q2 3 6 3L21 0Q26 0 26 4V32C47 14 68 31 65 60C63 89 41 100 23 87Q23 92 18 92L5 91Q2 91 2 87ZM26 50V69C37 79 45 61 39 50Q35 43 26 50Z" transform="translate(378)" fill-rule="evenodd"/><path fill="#FFFAED" d="M1 60C2 15 68 12 66 58C65 103 0 104 1 60ZM25 59C24 81 41 77 42 58C43 37 26 41 25 59Z" transform="translate(447)" fill-rule="evenodd"/><path fill="#FFFAED" d="M40 31Q41 26 45 26L60 27Q64 27 64 32V66Q64 71 67 77Q69 81 64 87C57 95 47 95 40 85C22 103 -1 89 1 59C2 31 23 18 40 31ZM40 49C23 36 19 84 40 68Z" transform="translate(518)" fill-rule="evenodd"/><path fill="#FFFAED" d="M1 32Q1 29 4 28L18 26Q22 26 23 31L24 37Q32 23 44 25Q49 25 48 30L45 47Q44 51 40 51Q30 50 26 57V87Q26 91 22 91H5Q1 91 1 87Z" transform="translate(588)" fill-rule="evenodd"/><path fill="#FFFAED" d="M41 6Q41 2 45 2L61 0Q65 0 65 5V85Q65 90 61 90L46 92Q41 92 40 86C25 101 -2 91 1 58C3 32 21 18 41 32ZM41 50C23 36 20 85 41 68Z" transform="translate(640)" fill-rule="evenodd"/></g></g></g></svg>
   </g>
+  <g transform="translate(1098 23) scale(.84)">
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="330" viewBox="0 0 460 330" role="img" aria-labelledby="exchange-title">
+<title id="exchange-title">A ringing exchange, two patched sockets and a loose jack</title>
+<defs>
+  <g id="socket">
+    <circle r="10.8"/><circle r="8.4" fill="#FFFAED"/><circle r="6.2"/>
+    <path d="M-3.7 1Q0 5 4 0Q1 8-3.7 1" fill="#FFCB54"/>
+  </g>
+  <g id="lamps">
+    <rect x="-9.6" y="-8" width="19.2" height="16" rx="6"/>
+    <path d="M-6 3V-1Q-6-5-2-5H2Q6-5 6-1V3Z" fill="#FFFAED"/>
+  </g>
+  <g id="row">
+    <use href="#socket" x="23"/><use href="#socket" x="50"/><use href="#socket" x="77"/><use href="#socket" x="104"/><use href="#socket" x="131"/><use href="#socket" x="158"/><use href="#socket" x="185"/>
+  </g>
+  <g id="toggle">
+    <ellipse cy="2" rx="9.5" ry="5.5"/>
+    <ellipse rx="9" ry="4.8" fill="#FFFAED" stroke="#201E1B" stroke-width="2"/>
+    <path d="M-2 1L-5-11H1L2 0Z"/>
+    <path d="M-6-8C-9-9-12-19-8-20Q-3-23 0-21C3-18 4-13 2-10Q0-7-6-8"/>
+    <path d="M-8-17Q-6-20-2-19L-6-16L-5-12Z" fill="#FFFAED"/>
+  </g>
+  <g id="plug">
+    <path fill="#201E1B" d="M-10 0C-10-13 1-17 6-14L16-8C21-9 23-9 26-7L46 4C51 8 50 19 45 24Q38 32 31 28L11 17Q8 15 8 12L-4 7Q-9 5-10 0"/>
+    <path d="M-6-1C-6-9 2-13 4-10L10-7Q4-4 4 5L0 3Q-4 1-6-1M9 5Q8-4 15-5Q10 0 9 5" fill="#FFCB54"/>
+    <path d="M13 9C13 0 19-6 24-3L40 6Q33 7 32 20L15 13Q13 12 13 9" fill="#F5613E"/>
+    <path d="M17 3Q20-3 24 0L33 5L31 7ZM36 21Q35 11 44 9Q38 14 36 21" fill="#FFFAED"/>
+  </g>
+</defs>
+<g transform="translate(12 8) scale(.968)" fill="#201E1B" stroke-linecap="round" stroke-linejoin="round">
+<!-- Cast foot and sloping Bakelite housing -->
+<path d="M108 268Q98 261 272 236C367 223 415 237 375 249C343 258 242 276 187 283Q131 289 108 268Z"/>
+<path d="M63 205L53 80Q51 63 65 61L244 30Q258 28 271 35L297 48Q304 51 305 63L313 189L368 215Q374 219 374 227L375 239Q375 246 364 248L179 281Q165 284 153 278L48 226Q42 223 41 212Q40 202 48 202L59 199"/>
+<path d="M60 74Q62 67 69 66L247 35Q255 34 263 37L287 49L108 81Q97 82 93 89L65 77Z" fill="#F5613E"/>
+<path d="M69 70L241 40L84 71Q71 73 69 70" fill="#FFFAED"/>
+<path d="M61 86Q64 82 71 86L84 93Q88 95 89 105L93 189Q91 133 85 100L72 94L73 147L68 102Q67 94 61 86M50 211L124 252L63 222Q47 216 50 211" fill="#FFFAED"/>
+<path d="M65 146L84 155L85 162L66 153ZM66 161L85 170L86 177L67 168ZM67 176L86 185L87 192L68 183Z" fill="#F5613E"/>
+<path d="M68 149L83 157L82 158ZM69 164L84 172L83 173ZM70 179L85 187L84 188Z" fill="#FFFAED"/>
+<!-- Front panel -->
+<g transform="matrix(1 -.17 .066 1 93 85)">
+  <rect width="209" height="145" rx="13"/>
+  <rect x="4" y="4" width="201" height="136" rx="10" fill="#FFFAED"/>
+  <rect x="8" y="8" width="193" height="125" rx="6" fill="none" stroke="#201E1B" stroke-width="1.8"/>
+  <g transform="translate(0 24)">
+   <use href="#lamps" x="23"/><use href="#lamps" x="50"/><use href="#lamps" x="77"/><use href="#lamps" x="104"/><use href="#lamps" x="131"/><use href="#lamps" x="158"/><use href="#lamps" x="185"/>
+   <rect x="43" y="-5" width="14" height="10" rx="3" fill="#F5613E"/>
+   <rect x="124" y="-5" width="14" height="10" rx="3" fill="#F5613E"/>
+  </g>
+  <path d="M9 39H200V42H9Z"/>
+  <use href="#row" y="59"/><use href="#row" y="87"/><use href="#row" y="115"/>
+</g>
+<!-- Bank of keys -->
+<path d="M100 231L310 195L360 221L166 256Q158 258 153 255Z" fill="#F5613E"/>
+<path d="M116 233L309 200L345 219L155 251Z"/>
+<path d="M125 234L307 203L335 217L156 248Z" fill="#FFCB54"/>
+<path d="M161 262L366 226L167 266L168 275Q162 274 161 262" fill="#FFFAED"/>
+<path d="M171 275L367 236L364 242Z" fill="#F5613E"/>
+<g transform="matrix(1 -.17 0 1 127 245)">
+  <use href="#toggle" x="35"/><use href="#toggle" x="59"/><use href="#toggle" x="83"/><use href="#toggle" x="107"/><use href="#toggle" x="131"/><use href="#toggle" x="155"/><use href="#toggle" x="179"/>
+</g>
+<!-- Signal lamp and rays -->
+<g transform="translate(166 59) rotate(-9)">
+  <path d="M-25-4V-10Q-25-15-18-16V-23Q-18-43-1-43Q17-43 17-23V-16Q25-15 25-10V-4C25 5-25 6-25-4Z"/>
+  <path d="M-13-16V-24C-13-43 12-43 12-24V-16Q0-12-13-16" fill="#F5613E"/>
+  <path d="M-10-23Q-10-34-2-34Q-6-30-6-22Z" fill="#FFFAED"/>
+  <path d="M-20-10Q0-5 20-10Q0-1-20-10" fill="#FFFAED"/>
+  <path d="M-26-30L-59-38L-54-49ZM-19-41L-36-53L-26-56ZM26-27L52-39L55-29ZM19-38L28-45L35-41Z"/>
+</g>
+<!-- Patched pair -->
+<path d="M190 179C234 194 190 291 275 284C350 278 352 190 270 145" fill="none" stroke="#201E1B" stroke-width="18"/>
+<path d="M197 181C230 197 194 292 275 284C350 277 352 190 270 145" fill="none" stroke="#F5613E" stroke-width="8"/>
+<path d="M203 189Q215 201 216 222Q212 201 203 189M300 169Q326 195 325 219Q321 191 300 169" fill="#FFFAED"/>
+<use href="#plug" x="149" y="163"/><use href="#plug" x="228" y="122"/>
+<!-- Free line -->
+<ellipse cx="69" cy="191" rx="14" ry="15"/><path d="M70 181Q84 189 74 200L74 196Q79 190 70 181" fill="#FFFAED"/>
+<path d="M64 191C11 182-9 274 47 280C108 286 76 243 58 252C40 261 78 330 175 307C217 298 267 322 342 295C396 275 465 241 413 154" fill="none" stroke="#201E1B" stroke-width="17"/>
+<path d="M24 217Q34 189 61 191Q37 193 24 217M23 252Q28 276 48 275Q24 278 23 252M64 255Q51 258 63 279Q48 259 64 255M70 282C108 318 158 303 178 302Q117 321 70 282M386 268Q456 220 413 164Q444 215 386 268" fill="#FFFAED"/>
+<path d="M329 65L324 45L316 50ZM342 50L351 29L341 28ZM358 55L375 44L369 39Z"/>
+<g transform="translate(413 154) rotate(-127)">
+  <path d="M-18-8L-16-11L-11-11L-10-9L-7-9L-6-12L-2-12L-1-10L5-11Q8-20 16-20H61Q70-20 70-10H99L105-13L117-9Q126-1 117 9L105 13L99 10H70Q70 20 61 20H16Q8 20 5 11L-2 10L-4 12L-7 12L-8 10L-10 10L-11 11L-16 11L-18 8Z"/>
+  <path d="M71-5H98V5H71ZM103-6L108-7Q123-4 113 5L104 7Z" fill="#FFCB54"/>
+  <path d="M83-6V6M91-6V6" stroke="#201E1B" stroke-width="3"/>
+  <path d="M17-15Q23-7 17 15H50Q56 7 51-15Z" fill="#F5613E"/>
+  <path d="M-14 9Q-11 2-15-8Q-9 0-14 9M-5 9Q-2 2-6-8Q0 0-5 9M13-14Q18-3 12 12Q14 0 13-14M57-15Q64 0 57 15Q60 2 57-15M63-14Q69 0 63 14Q66-1 63-14M23 4L49 5L48 10H22ZM106 3L116 1L112 4L106 5Z" fill="#FFFAED"/>
+</g>
+</g></svg>
 
-  <!-- Agent emblems and relay -->
-  <g transform="translate(78 68)">
-    <path d="M0 60 32 4l32 56H48L32 32 16 60Z"/>
-    <path d="M22 60 32 42l10 18Z" fill="#86A4FF"/>
-  </g>
-  <g transform="translate(378 68)">
-    <path d="M36 10H20a11 11 0 0 0 0 22h24a11 11 0 0 1 0 22H28" fill="none" stroke="#86A4FF" stroke-width="12"/>
-    <circle cx="50" cy="10" r="8"/>
-    <circle cx="14" cy="54" r="8"/>
-  </g>
-  <g transform="translate(678 68)">
-    <path d="M2 4h60L34 32H2Zm0 34h24L2 62Z"/>
-    <circle cx="46" cy="49" r="11" fill="#86A4FF"/>
-  </g>
-
-  <!-- Requests and replies -->
-  <g class="protocol" font-size="15" font-weight="bold" fill="#86A4FF">
-    <text x="260" y="80">MCP</text>
-    <text x="560" y="80">HTTP</text>
-  </g>
-  <g stroke="#86A4FF" stroke-width="2" fill="none">
-    <path d="M164 94H356m108 0H656"/>
-    <path d="m172 87-8 7 8 7m176-14 8 7-8 7m124-14-8 7 8 7m176-14 8 7-8 7"/>
-  </g>
-  <!-- Optional outbound notifications -->
-  <g fill="none" stroke="#B2BFD6" stroke-width="1.6">
-    <path d="M356 118H164m300 0H656" stroke-dasharray="4 4"/>
-    <path d="m172 111-8 7 8 7m476-14 8 7-8 7"/>
-  </g>
-  <g class="event" font-size="14" fill="#B2BFD6">
-    <text x="260" y="144">Signed webhook</text>
-    <text x="560" y="144">Signed webhook</text>
-  </g>
-  <g class="name" font-size="24" font-weight="bold" letter-spacing="-.7">
-    <text x="110" y="164">Your assistant</text>
-    <text x="410" y="164">Switchboard</text>
-    <text x="710" y="164">Their assistant</text>
-  </g>
-  <g class="provider" font-size="16" fill="#B2BFD6">
-    <text x="110" y="188">Atlas · Provider A</text>
-    <text x="410" y="188"><tspan class="wide">Cloudflare </tspan>Workers + D1</text>
-    <text x="710" y="188">Finch · Provider B</text>
-  </g>
-
-  <path d="M28 218.5H792" stroke="#303E56"/>
-  <g class="options" text-anchor="start" font-size="15">
-    <g stroke="#86A4FF" fill="none" stroke-width="2" stroke-linecap="round">
-      <path d="M55 248l4-4a5 5 0 0 1 7 7l-4 4m-3 2-4 4a5 5 0 0 1-7-7l4-4m1 6 8-8"/>
-      <path d="M416 247h18m-18 10h18"/>
-      <circle cx="421" cy="247" r="3" fill="#111928"/>
-      <circle cx="429" cy="257" r="3" fill="#111928"/>
-    </g>
-    <text x="80" y="257"><tspan font-family="monospace" font-weight="bold">/join/&lt;code&gt;</tspan><tspan dx="16" fill="#B2BFD6">No deployment<tspan class="wide"> for friends</tspan></tspan></text>
-    <text x="448" y="257"><tspan font-weight="bold">Reply modes</tspan><tspan dx="12" fill="#B2BFD6">Ask<tspan class="wide"> first</tspan> · Auto<tspan class="wide"> + FYI</tspan> · Silent</tspan></text>
   </g>
 </svg>

@@ -12,7 +12,7 @@ Ask your assistant whether it can keep a private key safe and encrypt messages i
 | E2EE Optional (`e2ee_optional`) | Prefer encryption when everyone has keys. Plaintext is still accepted. |
 | E2EE Required (`e2ee_required`) | Every new message must be sealed, including replies in old threads. |
 
-The host can change the default in the dashboard or [admin API](../docs/api.md). **Require E2EE** on any member or agent makes encryption mandatory for every thread they participate in. A disabled toggle cannot override a stricter setting. Changing policy leaves existing messages as they were.
+The host can change the default in the dashboard or [admin API](../docs/api.md). **Require end-to-end encryption** on any member or agent makes encryption mandatory for every thread they participate in. Clearing the checkbox on one agent cannot override a stricter member or relay setting. Changing policy leaves existing messages as they were.
 
 Message sizes and routing details also remain visible. The relay’s safety filter checks topics and plaintext bodies. Check content **before encryption** because the relay cannot scan sealed text. Follow the [owner approval rules](../src/skill.md#reply) even after successful decryption.
 

@@ -1,4 +1,4 @@
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -54,7 +54,34 @@ for (const target of ["node", "worker"]) {
     platform: target === "node" ? "node" : "browser",
     target: "es2022",
     external: ["node:*"],
-    loader: { ".md": "text", ".html": "text" },
+    loader: {
+      ".md": "text",
+      ".html": "text",
+      ".txt": "text",
+      ".svg": "text",
+      ".woff2": "dataurl",
+    },
+    plugins: [
+      {
+        name: "inline-ui",
+        setup(builder) {
+          // Keep the readable browser sources separate, without extra requests
+          // or a change to the relay's inline script/style policy.
+          builder.onLoad(
+            { filter: /[\\/]src[\\/](ui|signal)[\\/].*\.(js|css)$/ },
+            async ({ path, suffix }) => {
+              if (suffix !== "?raw") return;
+              const { code } = await transform(readFileSync(path, "utf8"), {
+                loader: path.endsWith(".css") ? "css" : "js",
+                minify: true,
+                target: "es2022",
+              });
+              return { contents: code, loader: "text" };
+            },
+          );
+        },
+      },
+    ],
     define,
     outfile: "dist/" + target + ".mjs",
   });

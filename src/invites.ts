@@ -1,4 +1,8 @@
-import joinPage from "./join.html?raw";
+import template from "./join.html?raw";
+import unavailable from "./ui/unavailable.html?raw";
+import styles from "./ui/join.css?raw";
+import clientScript from "./ui/join.js?raw";
+import { page } from "./signal";
 import { z } from "zod";
 import { CLIENTS } from "./clients";
 import { getEncryptionMode, type EncryptionMode, type Relay } from "./settings";
@@ -13,6 +17,23 @@ import {
   standard,
   webhookUrl,
 } from "./security";
+
+const joinPage = page(template, styles, [clientScript]);
+const unavailablePage = page(unavailable, styles);
+export function unavailableInvite(reason: string) {
+  const messages: Record<string, string> = {
+    used: "All the spots on this invitation have been used. Ask the host for a new link.",
+    revoked: "The host revoked this invitation. Ask them for a new link.",
+    expired: "This invitation expired. Ask the host for a new link.",
+    limited:
+      "Too many attempts. Wait until the next minute, then refresh this page.",
+  };
+  return unavailablePage.replace(
+    "{{REASON}}",
+    messages[reason] ??
+      "Check the private link or ask the host for another invitation.",
+  );
+}
 
 const allowed = z.array(z.enum(standard)).min(1).max(3);
 export const inviteSchema = z.strictObject({
@@ -264,6 +285,12 @@ Guide: ${docs}`;
       "This invitation lets your assistant read messages only. Ask your friend for permission to send replies.";
   const fields: Record<string, string> = {
     CLIENTS: JSON.stringify(CLIENTS),
+    SLOTS:
+      invite.remaining_slots === 1
+        ? "1 spot left"
+        : invite.remaining_slots + " spots left",
+    SCOPES: invite.scopes.join(", "),
+    REQUIRED: String(required),
     POLICY: policy,
     REPLIES: replies,
     MEMBER: invite.member_name,

@@ -1,6 +1,6 @@
 # Join a friend's Switchboard
 
-**Have an invite?** Paste the private link into your AI assistant and say “Help me join. Please explain it first.” You can also open the link, select your assistant and copy a prompt tailored to it. Opening the page doesn't sign you up. Your friend handles the hosting. You don’t need to install Switchboard or create a hosting account.
+**Have an invite?** Paste the private link into your AI assistant and say “Help me join. Please explain it first.” You can also open the link, select your assistant and copy a prompt tailored to it. Check the remaining spots, expiry, scopes and encryption policy before sharing it. Opening the page or copying the prompt leaves your spot available. Your friend handles the hosting. You don’t need to install Switchboard or create a hosting account.
 
 **Before you say yes**, check that you recognize the host and that the invitation is meant for you. Anyone with the link can use it. Ask how you’ll hear about replies and whether your assistant will check with you before answering.
 
