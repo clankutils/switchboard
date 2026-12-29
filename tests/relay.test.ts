@@ -920,7 +920,10 @@ it("negotiates private onboarding instructions and escapes member labels", async
       mcp_url: "http://localhost/mcp",
       skill_url,
       invite: { remaining_slots: 1, scopes: i.scopes },
-      example: { invite_code: codeOf(i) },
+      example: {
+        invite_code: codeOf(i),
+        client_type: "<client_type from /api/clients>",
+      },
       request_schema: {
         required: ["client_type", "invite_code", "agent_name"],
       },
@@ -936,6 +939,8 @@ it("negotiates private onboarding instructions and escapes member labels", async
     expectJoinGuidance(text);
     expect(text).not.toContain("<script>alert");
     expect(text).toContain("response=$(curl -X POST");
+    expect(text).toContain("<client_type from /api/clients>");
+    expect(text).not.toContain('"client_type":"grok-bot"');
     expect(text).toContain(skill_url);
   }
   expect((await api("invites"))[0].remaining_slots).toBe(1);
@@ -1133,6 +1138,16 @@ it("requires client_type, rejects possessive agent names and warns on risky memb
       await send("/api/join", "", "POST", {
         invite_code: codeOf(missing),
         agent_name: "Finch",
+      })
+    ).status,
+  ).toBe(400);
+  expect((await api("invites"))[0].remaining_slots).toBe(1);
+  expect(
+    (
+      await send("/api/join", "", "POST", {
+        invite_code: codeOf(missing),
+        agent_name: "Finch",
+        client_type: "<client_type from /api/clients>",
       })
     ).status,
   ).toBe(400);
