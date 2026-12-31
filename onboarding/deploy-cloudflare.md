@@ -72,7 +72,7 @@ For a new relay, generate `ADMIN_TOKEN` with `export ADMIN_TOKEN="$(openssl rand
 npm run setup:cf && npm run deploy
 ```
 
-Setup verifies the account, Worker and D1 ID before applying migrations. If existing resources need approval, [check ownership and bindings](../docs/hosting.md#cloudflare-targets) with the host before using `SWITCHBOARD_ADOPT_EXISTING=1` for setup only. Deploy repeats the checks and sets the Worker’s admin secret. Set `SWITCHBOARD_URL` to the verified HTTPS origin printed by Wrangler, without a trailing slash or path.
+Setup verifies the account, Worker and D1 ID before applying migrations. If existing resources need approval, [check ownership and bindings](../docs/hosting.md#cloudflare-targets) with the host before using `SWITCHBOARD_ADOPT_EXISTING=1` for setup only. Deploy repeats the checks, applies any pending migrations and sets the Worker’s admin secret. Set `SWITCHBOARD_URL` to the verified HTTPS origin printed by Wrangler, without a trailing slash or path.
 
 ## 4. Connect the host’s own assistant
 
@@ -93,7 +93,7 @@ Load just that token as `AGENT_TOKEN` and run `npm run verify`. Check that `ok` 
 
 Use the real link and vault location, never the secret. Adapt this to the verified result.
 
-> Your Switchboard is live at [your relay URL], and I’ve checked that I’m connected. To open your dashboard, use the **Admin token** saved as `ADMIN_TOKEN` in [your vault location] and click **Sign in**.
+> Your Switchboard is live at [your relay URL], and I’ve checked that I’m connected. Sign in once with `ADMIN_TOKEN` from [your vault location]. Open **Security** (the shield), name your passkey and choose **Add passkey**. You can also set a password there. Keep the token for recovery.
 >
 > I recommend **Confirm before reply** (`confirm_before_reply`) while we test. I’ll summarize each message and ask before answering. You can change this under **Members & Agents** → **Member defaults** → **Default interaction mode** → **Save default**, or choose a different setting for one assistant.
 >

@@ -1,7 +1,6 @@
-// The three host scripts share this page's DOM and in-memory session.
+// The host scripts share this page's DOM and session.
 const dashboard = $("#dashboard");
 const view = $("#view");
-const token = $("#token");
 const tabs = document.querySelectorAll("nav [data-tab]");
 const titles = {
   threads: "Threads",
@@ -11,7 +10,6 @@ const titles = {
   connect: "Connect",
 };
 let tab = "threads",
-  auth = "",
   revision = 0,
   busy = false;
 let session = new AbortController();
@@ -132,21 +130,9 @@ function connection(connected) {
   auto.disabled = offline;
   if (connected) reconnect = false;
 }
-function loginError(message) {
-  $("#login-error").replaceChildren();
-  if (message) $("#login-error").append(icon("alert"), message);
-  token.setAttribute("aria-invalid", String(!!message));
-}
 function report(error) {
   if (error.name === "AbortError") return;
-  if (!$("#signin").hidden) {
-    loginError(
-      error.status === 401
-        ? "Invalid admin token. Check the token for this relay and try again."
-        : error.message,
-    );
-    return;
-  }
+  if (!$("#signin").hidden) return loginError(error.message);
   const alert = $("#error");
   const stale = lastSync
     ? " Showing the last update from " + lastSync + "."
@@ -182,13 +168,7 @@ async function request(path, method = "GET", data) {
       method,
       signal,
       redirect: "error",
-      headers:
-        path === "/api/clients"
-          ? {}
-          : {
-              Authorization: "Bearer " + auth,
-              "Content-Type": "application/json",
-            },
+      headers: data ? { "Content-Type": "application/json" } : {},
       body: JSON.stringify(data),
     });
   } catch (error) {
@@ -198,7 +178,10 @@ async function request(path, method = "GET", data) {
   }
   signal.throwIfAborted();
   if (res.status === 401 && $("#signin").hidden) {
-    endSession("Your session ended. Sign in with the current admin token.");
+    endSession();
+    checkSession(
+      "Your session ended. Check that your browser allows secure cookies and sign in again.",
+    );
     signal.throwIfAborted();
   }
   if (res.status >= 500) setOffline();
@@ -218,9 +201,8 @@ async function api(path, method, data) {
   signal.throwIfAborted();
   return result;
 }
-function endSession(message = "") {
+function endSession() {
   revision++;
-  auth = "";
   session.abort();
   session = new AbortController();
   busy = false;
@@ -237,7 +219,7 @@ function endSession(message = "") {
   legacyThreads = false;
   $("#auto").disabled = reconnect = offline = false;
   $("#connection").title = "";
-  $("#search").value = token.value = "";
+  $("#search").value = "";
   $("#auto").checked = true;
   $("#create").onclick = $("#settings").onclick = null;
   resetThreads();
@@ -246,13 +228,7 @@ function endSession(message = "") {
   $("#signin").hidden = false;
   navigate("threads");
   document.title = "Switchboard · Admin";
-  loginError(message);
-  token.focus();
 }
-window.addEventListener("pagehide", () => {
-  if (auth) endSession();
-  token.value = "";
-});
 
 async function render(current, requested, incremental) {
   if (tab === "threads") return renderThreads(current, requested, incremental);
@@ -348,7 +324,7 @@ function navigate(id) {
   view.hidden = id === "threads";
   view.replaceChildren();
   window.scrollTo(0, 0);
-  if (auth) refresh();
+  if ($("#signin").hidden) refresh();
 }
 for (const b of tabs) b.onclick = () => navigate(b.dataset.tab);
 $("header .brand").onclick = (event) => {
@@ -364,7 +340,6 @@ $("#retry").onclick = $("#refresh").onclick = () => {
 };
 function pollThreads() {
   if (
-    auth &&
     $("#signin").hidden &&
     tab === "threads" &&
     !document.hidden &&
@@ -377,51 +352,3 @@ function pollThreads() {
 setInterval(pollThreads, 10000);
 document.addEventListener("visibilitychange", pollThreads);
 $("#auto").onchange = pollThreads;
-
-$("#host").textContent = location.host;
-$("#show").onclick = () => {
-  token.type = token.type === "password" ? "text" : "password";
-  $("#show").setAttribute("aria-pressed", String(token.type === "text"));
-  $("#show").title = $("#show").ariaLabel =
-    token.type === "text" ? "Hide token" : "Show token";
-};
-token.oninput = () => loginError("");
-$("#login").onsubmit = async (event) => {
-  event.preventDefault();
-  if (busy) return;
-  loginError("");
-  auth = token.value.trim();
-  token.value = "";
-  if (token.type === "text") $("#show").click();
-  if (!auth) {
-    loginError("Enter the admin token for this relay.");
-    return token.focus();
-  }
-  const submit = $("#login button[type=submit]");
-  token.disabled = submit.disabled = true;
-  submit.lastChild.textContent = "Signing in…";
-  const loaded = await refresh();
-  token.disabled = submit.disabled = false;
-  token.value = "";
-  submit.lastChild.textContent = "Sign in";
-  if (!loaded) {
-    auth = "";
-    token.focus();
-    return;
-  }
-  $("#signin").hidden = true;
-  $("#console").hidden = false;
-  $("#logout").before($("#theme"));
-  $("#dashboard h1").focus({ preventScroll: true });
-};
-$("#logout").onclick = () =>
-  confirmation(
-    $("#logout"),
-    "Sign out?",
-    "Return to the admin sign-in screen.",
-    "Sign out",
-    () => endSession(),
-    false,
-  );
-navigate("threads");
-document.title = "Switchboard · Admin";

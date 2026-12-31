@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "hono": "^5.0.6",
     "zod": "^4.6.7"
   },

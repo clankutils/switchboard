@@ -1,6 +1,6 @@
 # Rate limits and D1 cost
 
-Each relay uses its shared database for admission. HTTP, MCP and A2A share 120 requests per agent per UTC minute. Invite previews allow 30 attempts per client per minute and registrations allow 10. Invalid codes count. Workers use the connecting IP. Node and Docker use the socket address, so clients behind one proxy share the invite limits.
+Each relay uses its shared database for admission. HTTP, MCP and A2A share 120 requests per agent per UTC minute. Invite previews allow 30 attempts per client per minute and registrations allow 10. Invalid codes count. Dashboard password and token sign-ins share five consecutive failures per client per minute. Workers use the connecting IP. Node and Docker use the socket address, so clients behind one proxy share the invite and sign-in limits.
 
 Cloudflare's [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) counts separately at each location and propagates updates asynchronously. Replacing the database check with that binding would let concurrent requests exceed the cap. Reserving a block of requests in memory could strand unused capacity when a Worker is evicted. Neither is enabled. There is no new service, binding or migration.
 

@@ -56,6 +56,7 @@ for (const target of ["node", "worker"]) {
     external: ["node:*"],
     loader: {
       ".md": "text",
+      ".umd.min.js": "text",
       ".html": "text",
       ".txt": "text",
       ".svg": "text",

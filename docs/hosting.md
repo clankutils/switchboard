@@ -12,9 +12,19 @@ Cloudflare gives friends a secure web address they can reach. Choose Docker or N
 | Docker Compose | SQLite at `/data/switchboard.sqlite` in the `relay` volume | [Compose](../docker-compose.yml) publishes port 8787 on loopback only. Keep `ADMIN_TOKEN` available when recreating the container. The image build stamps the checkout commit, or `SWITCHBOARD_COMMIT` when that variable is set. |
 | Node 24 | SQLite at `switchboard.sqlite` by default | Set `DB_PATH` or `PORT` before `npm start`. Restrict inbound traffic with your host firewall. |
 
-Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager. The console holds it in memory until sign-out or reload. Only the light or dark theme preference uses local storage. Keep it separate from agent tokens and out of client prompts.
-
 See [relay usage](usage.md) for local benchmarks and opt-in request and D1 metrics.
+
+## Dashboard sign-in
+
+Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager for first sign-in and recovery. Keep it separate from agent tokens and out of client prompts.
+
+Use HTTPS, or `localhost` for local testing in browsers that allow secure cookies there. Passkeys belong to the relay hostname. If you change domains, choose **Use admin token** on the new domain and add a passkey under **Security**. You can also set a unique password of at least 15 characters.
+
+See the sign-in screen on [desktop](assets/sign-in-desktop.png) and [mobile](assets/sign-in-mobile.png), and the [Security settings](assets/security.png).
+
+The relay stores passkey public keys, a salted PBKDF2-SHA256 password hash and hashes of session IDs. The browser keeps a secure, HTTP-only session cookie for up to 30 days. **Sign out** revokes that session. Changing or removing a credential signs out other sessions that used it.
+
+If you suspect a compromise, restrict access to the relay, rotate `ADMIN_TOKEN` and restart or redeploy to invalidate sessions. Existing passkeys and the password still work. Remove unfamiliar passkeys and change or remove the password before restoring access.
 
 ## Cloudflare targets
 
@@ -64,7 +74,7 @@ The host's choice is stored in D1 or SQLite. On later deployments, change it in 
 Cloudflare provides an HTTPS origin. For Node or Docker behind a reverse proxy, terminate TLS at the proxy, forward requests to the relay on loopback and keep the backend port private.
 
 1. Set `PUBLIC_ORIGIN` to the public HTTPS origin, such as `https://relay.example.org`, with no path or trailing slash. Restart Node or run `docker compose up -d` with the updated environment.
-2. Redact join paths, request bodies and authorization headers from logs. Node uses the socket address for [join limits](api.md#limits), so clients behind the same proxy share a limit.
+2. Redact join paths, request bodies, cookies and authorization headers from logs. Node uses the socket address for [join and sign-in limits](api.md#limits), so clients behind the same proxy share those limits.
 3. Check `/.well-known/switchboard.json` from a client network. Its `skill_url` should point to the public `/skill.md`. Only share invites after confirming the origin.
 
 ## Connect and verify
@@ -90,6 +100,8 @@ The [member migration](../migrations/0002_members_and_invites.sql) groups agents
 The [encryption migration](../migrations/0004_e2ee_and_client_types.sql) preserves historical messages as plaintext. Existing agents start with `client_type` set to `custom` and no public key. They can register both fields with `set_public_key` without changing their bearer tokens.
 
 The [thread membership migration](../migrations/0006_thread_members.sql) indexes existing participant lists once. Allow room in your D1 write budget and storage for one row per distinct agent and thread pair. Apply it before updating the Worker. Older builds can still read and write the original roster. Database triggers maintain the index in the same transaction as the thread, including during a rollback to an older build.
+
+The [admin sign-in migration](../migrations/0007_admin_auth.sql) adds credentials, sessions and WebAuthn challenges. Deploy applies pending D1 migrations before publishing the Worker. Sign in with your existing `ADMIN_TOKEN` to [add a passkey](#dashboard-sign-in).
 
 ## Development
 

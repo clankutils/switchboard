@@ -1,6 +1,5 @@
 import { measureUsage, type Usage } from "./usage";
 import {
-  allowJoin,
   createInvite,
   docs,
   instructions,
@@ -10,6 +9,7 @@ import {
   unavailableInvite,
 } from "./invites";
 import { a2aUrls, mountA2A } from "./a2a";
+import { bearer, credentials, isAdmin, originOf, signIn } from "./admin-auth";
 import { adminMessages, refreshThreads } from "./dashboard";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -31,6 +31,7 @@ import {
   type Relay,
 } from "./settings";
 import {
+  allowAttempt,
   equal,
   digest,
   mint,
@@ -55,6 +56,9 @@ import styles from "./ui/dashboard.css?raw";
 import threads from "./ui/threads.js?raw";
 import management from "./ui/management.js?raw";
 import dashboard from "./ui/dashboard.js?raw";
+import auth from "./ui/auth.js?raw";
+import browserLicense from "../node_modules/@simplewebauthn/browser/LICENSE.md?raw";
+import webauthn from "../node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js?raw";
 import protocol from "./skill.md?raw";
 import generic from "../onboarding/generic-mcp.md?raw";
 import webhook from "../onboarding/webhook.md?raw";
@@ -73,10 +77,6 @@ export type Env = {
 };
 const app = new Hono<Env>();
 app.use("*", measureUsage);
-const originOf = (c: Context<Env>) =>
-  new URL(c.env?.PUBLIC_ORIGIN || c.req.url).origin;
-const bearer = (header?: string) =>
-  /^Bearer ([^\s]+)$/i.exec(header ?? "")?.[1] ?? "";
 app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header(
@@ -104,7 +104,12 @@ app.onError((err, c) => {
   console.error(err.name);
   return c.json({ error: "Internal error" }, 500);
 });
-const ui = page(host, styles, [threads, management, dashboard], controls);
+const ui = page(
+  host,
+  styles,
+  [`/* ${browserLicense} */`, webauthn, threads, management, dashboard, auth],
+  controls,
+);
 app.get("/", (c) => c.html(ui));
 app.get("/assets/:file", (c) => {
   const asset = assets.get(c.req.param("file"));
@@ -196,9 +201,6 @@ const authenticate = async (c: Context<Env>, next: () => Promise<void>) => {
   c.set("agent", agent);
   await next();
 };
-const isAdmin = (c: Context<Env>) =>
-  c.env.ADMIN_TOKEN &&
-  equal(bearer(c.req.header("Authorization")), c.env.ADMIN_TOKEN);
 mountA2A(app, originOf, authenticate, uploadLimit);
 app.post("/mcp", authenticate, uploadLimit, (c) => mcp(c, originOf(c)));
 app.post("/api/attachments", authenticate, uploadLimit, async (c) => {
@@ -219,11 +221,11 @@ app.post("/api/attachments", authenticate, uploadLimit, async (c) => {
 app.use("*", requestLimit(128 * 1024));
 app.get(
   "/api/attachments/:id",
-  (c, next) => (isAdmin(c) ? next() : authenticate(c, next)),
+  async (c, next) => ((await isAdmin(c)) ? next() : authenticate(c, next)),
   async (c) => {
     const { file, readBytes } = await getAttachment(
       c.env,
-      isAdmin(c) ? "admin" : c.get("agent"),
+      c.get("agent") ?? "admin",
       c.req.param("id"),
       originOf(c),
     );
@@ -285,9 +287,8 @@ function invitationError(
 }
 async function joinLimit(c: Context<Env>, next: () => Promise<void>) {
   c.header("Referrer-Policy", "no-referrer");
-  const client =
-    c.env.CLIENT_IP ?? c.req.header("CF-Connecting-IP") ?? "unknown";
-  if (!(await allowJoin(c.env.DB, client, c.req.method)))
+  const method = c.req.method;
+  if (!(await allowAttempt(c, method, method === "POST" ? 10 : 30)))
     return invitationError(c, "Rate limit reached", 429);
   await next();
 }
@@ -327,10 +328,12 @@ app.post("/api/join", async (c) => {
 });
 
 const admin = new Hono<Env>();
+admin.route("/auth", signIn);
 admin.use("*", async (c, next) => {
-  if (!isAdmin(c)) return c.json({ error: "Invalid admin token" }, 401);
+  if (!(await isAdmin(c))) return c.json({ error: "Invalid admin token" }, 401);
   await next();
 });
+admin.route("/auth", credentials);
 admin.get("/settings", async (c) =>
   c.json({ default_encryption_mode: await getEncryptionMode(c.env) }),
 );
@@ -546,7 +549,7 @@ admin.post("/threads/refresh", async (c) =>
 );
 const inviteAdmin = new Hono<Env>();
 inviteAdmin.use("*", async (c, next) => {
-  if (isAdmin(c)) return next();
+  if (await isAdmin(c)) return next();
   return authenticate(c, async () => {
     if (!JSON.parse(c.get("agent").scopes).includes("admin"))
       c.res = c.json({ error: "Missing scope: admin" }, 403);
