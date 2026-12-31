@@ -101,8 +101,10 @@ it("salts, changes and removes the optional password", async () => {
     request("auth/password", bearer, "PUT", { password });
   const stored = async () =>
     (await rows(db, "SELECT * FROM admin_password"))[0];
-  const previous = secret();
+  const previous = "a1";
+  expect((await save("")).status).toBe(400);
   expect((await save(previous)).status).toBe(200);
+  expect((await post("password", { password: previous })).status).toBe(200);
   const first = await stored();
   expect((await save(password)).status).toBe(200);
   const second = await stored();

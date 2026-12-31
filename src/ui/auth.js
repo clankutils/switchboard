@@ -264,13 +264,10 @@ async function securitySettings(previous = security) {
     const first = field(form, "New password", "password", "", true);
     const second = field(form, "Confirm password", "password", "", true);
     first.autocomplete = second.autocomplete = "new-password";
-    first.minLength = 15;
     first.maxLength = second.maxLength = 256;
-    first.parentElement.after(node("small", "Use at least 15 characters."));
     form.append(actions("Save password", $("#confirm")));
     submit(form, async (invalid) => {
-      if (first.value.length < 15)
-        return invalid(first, "Use at least 15 characters.");
+      if (!first.value) return invalid(first, "Enter a password.");
       if (first.value !== second.value)
         return invalid(second, "Passwords don’t match.");
       await api("auth/password", "PUT", { password: first.value });

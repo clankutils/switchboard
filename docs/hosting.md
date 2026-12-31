@@ -18,7 +18,7 @@ See [relay usage](usage.md) for local benchmarks and opt-in request and D1 metri
 
 Your dashboard key (`ADMIN_TOKEN`) must be random and at least 32 characters long. Node and Docker reject shorter keys before opening SQLite. Store it in a password manager for first sign-in and recovery. Keep it separate from agent tokens and out of client prompts.
 
-Use HTTPS, or `localhost` for local testing in browsers that allow secure cookies there. Passkeys belong to the relay hostname. If you change domains, choose **Use admin token** on the new domain and add a passkey under **Security**. You can also set a unique password of at least 15 characters.
+Use HTTPS, or `localhost` for local testing in browsers that allow secure cookies there. Passkeys belong to the relay hostname. If you change domains, choose **Use admin token** on the new domain and add a passkey under **Security**. You can also set a unique password.
 
 See the sign-in screen on [desktop](assets/sign-in-desktop.png) and [mobile](assets/sign-in-mobile.png), and the [Security settings](assets/security.png).
 
