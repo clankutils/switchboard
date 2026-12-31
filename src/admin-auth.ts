@@ -172,7 +172,7 @@ const revokePasswordSessions = (c: RequestContext) =>
   );
 credentials.put("/password", async (c) => {
   const { password } = z
-    .object({ password: z.string().min(15).max(256) })
+    .object({ password: z.string().min(1).max(256) })
     .parse(await c.req.json());
   const salt = secret();
   await c.env.DB.batch([
