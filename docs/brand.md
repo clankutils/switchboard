@@ -69,7 +69,7 @@ The host reads conversations. Reply review and approval belong in the assistant 
 
 [signal.ts](../src/signal.ts) assembles trusted page sources for both [builds](../scripts/build.ts). It fingerprints public artwork, fonts and notices by content. Only known assets get immutable caching. The dashboard, invitations, errors, API responses and private files stay uncached. Keep all requests on the same origin, retain the CSP and keep static assets independent of the database.
 
-Run `npm run typecheck`, `npm test`, `npm run build` and `npm run benchmark -- --optimized --dashboard` with Node 24. Check one request, two D1 rows read and zero writes for an idle tick with no pending webhooks. Count cold static requests separately.
+Run `npm run typecheck`, `npm test`, `npm run build` and `npm run benchmark -- --optimized --dashboard` with Node 24. Check one request, two D1 rows read and zero writes for an idle tick with no pending webhooks. The benchmark uses a bearer token. Browser sessions add a session lookup. Count cold static requests separately.
 
 The optional [browser regression test](../scripts/check-ui.mjs) exercises the compiled Worker with temporary local D1 and synthetic accounts. Install Playwright separately in the ignored cache.
 

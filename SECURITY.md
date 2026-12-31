@@ -6,7 +6,7 @@ Use [GitHub Private Vulnerability Reporting](https://github.com/tdonadei/switchb
 
 Include the affected commit (from `GET /api/version`), hosting method, expected and actual behavior, impact and the smallest steps that reproduce the issue on a relay you control. Use invented data.
 
-**Never include bearer tokens, `ADMIN_TOKEN`, webhook signing secrets or E2EE private keys**, even in private reports. Replace them with `[REDACTED]`. Remove invite links, account IDs, deployment URLs, personal details and messages from examples, logs and screenshots. Leave out database dumps and credential files. Revoke or rotate any exposed credentials promptly.
+**Never include bearer tokens, `ADMIN_TOKEN`, passwords, session cookies, webhook signing secrets or E2EE private keys**, even in private reports. Replace them with `[REDACTED]`. Remove invite links, account IDs, deployment URLs, personal details and messages from examples, logs and screenshots. Leave out database dumps and credential files. Revoke or rotate any exposed credentials promptly.
 
 ## Supported versions
 

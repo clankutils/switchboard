@@ -27,6 +27,7 @@ export function sqlite(file = ":memory:"): DB {
         .get()
     )
       db.exec(readFileSync("migrations/0006_thread_members.sql", "utf8"));
+    db.exec(readFileSync("migrations/0007_admin_auth.sql", "utf8"));
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

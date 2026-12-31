@@ -104,13 +104,33 @@
 #login-error .icon {
   margin-top: 2px;
 }
+.auth-body form .btn {
+  margin-top: 16px;
+  flex-direction: row-reverse;
+}
+#passkey:not([hidden]) ~ form {
+  margin-top: 24px;
+}
+#use-token {
+  display: flex;
+  margin: 14px auto -10px;
+  padding: 0 12px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.security-settings .destruct {
+  flex: none;
+}
+.password-settings {
+  border-top: 1px solid var(--hair);
+  padding-top: 18px;
+}
 .auth-body .btn {
-  margin-top: 23px;
   gap: 10px;
   width: 100%;
   min-height: 50px;
   font-size: 16px;
-  flex-direction: row-reverse;
 }
 @media (max-width: 520px) {
   #signin #theme {
@@ -196,6 +216,19 @@ nav button[aria-current] {
 }
 #session {
   gap: 3px;
+}
+#security span {
+  display: none;
+}
+@media (min-width: 1360px), (min-width: 540px) and (max-width: 960px) {
+  #security {
+    width: auto;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  #security span {
+    display: inline;
+  }
 }
 #connection {
   gap: 9px;
@@ -1133,6 +1166,23 @@ article:not(:last-child) {
     height: 11px;
   }
 }
+@media (max-width: 425px), (min-width: 1101px) and (max-width: 1120px) {
+  #connection span {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #connection b {
+    display: block;
+  }
+}
+@media (max-width: 345px) {
+  #connection b {
+    display: none;
+  }
+}
 @media (max-width: 405px) {
   .auto-extra {
     display: none;
@@ -1162,16 +1212,6 @@ article:not(:last-child) {
   }
   #connection {
     margin: 0;
-  }
-  #connection span {
-    position: absolute;
-    clip-path: inset(100%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  #connection b {
-    display: block;
   }
   .heading > .row {
     gap: 6px;

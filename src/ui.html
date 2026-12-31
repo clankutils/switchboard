@@ -9,7 +9,7 @@
   <body>
     <main id="signin">
       <button id="theme" class="sq" type="button" aria-label="Change theme"></button>
-      <form id="login" class="panel" autocomplete="off">
+      <div id="login" class="panel" hidden>
         <div class="auth-plate">
           <svg class="auth-beacon" aria-hidden="true" viewBox="0 0 160 88" fill="currentColor">
             <path d="M44 50 7 43l4-11zm6-15L25 12l12-6zm66 15 37-7-4-11zm-6-15 25-23-12-6z"/>
@@ -23,15 +23,25 @@
         <div class="auth-body">
           <h1>Admin sign-in</h1>
           <p>Open the dashboard for <strong id="host"></strong>.</p>
-          <label for="token">Admin token</label>
-          <div class="auth-input">
-            <input id="token" class="mono" type="password" autocomplete="off" required spellcheck="false" autocapitalize="none" aria-describedby="login-error" />
-            <button id="show" class="sq" type="button" aria-label="Show token" aria-controls="token" aria-pressed="false" data-icon="eye"></button>
-          </div>
+          <button id="passkey" class="btn primary" type="button" data-icon="key" hidden>Sign in with passkey</button>
+          <form id="password-form" method="post" hidden>
+            <input type="hidden" autocomplete="username" value="admin" />
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password webauthn" aria-describedby="login-error" required />
+            <button class="btn" type="submit" data-icon="arrow">Sign in with password</button>
+          </form>
+          <form id="token-form" method="post" autocomplete="off">
+            <label for="token">Admin token</label>
+            <div class="auth-input">
+              <input id="token" class="mono" type="password" autocomplete="off" required spellcheck="false" autocapitalize="none" aria-describedby="login-error" />
+              <button id="show" class="sq" type="button" aria-label="Show token" aria-controls="token" aria-pressed="false" data-icon="eye"></button>
+            </div>
+            <button class="btn primary" type="submit" data-icon="arrow">Sign in</button>
+          </form>
           <div id="login-error" role="alert"></div>
-          <button class="btn primary" type="submit" data-icon="arrow">Sign in</button>
+          <button id="use-token" type="button" aria-controls="token-form" hidden>Use admin token</button>
         </div>
-      </form>
+      </div>
     </main>
     <div id="console" hidden>
       <header>
@@ -52,6 +62,7 @@
             <span id="connection" class="tag" role="status">
               <i class="lamp" aria-hidden="true"></i><span></span><b aria-hidden="true"></b>
             </span>
+            <button class="sq" id="security" data-icon="shield" aria-label="Security" title="Security"><span>Security</span></button>
             <button class="sq" id="logout" data-icon="logout" aria-label="Sign out" title="Sign out"></button>
           </div>
         </div>

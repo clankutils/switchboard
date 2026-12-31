@@ -94,6 +94,9 @@ it("pins a new D1, checks the Worker again before deploying, then reuses the tar
   await run("setup");
   remote();
   await run("deploy");
+  expect(wrangler.mock.calls.at(-2)![1].join(" ")).toBe(
+    `d1 migrations apply DB --remote --config ${local}`,
+  );
   const [, args, { env }] = wrangler.mock.calls.at(-1)!;
   expect(args.slice(0, 3)).toEqual(["deploy", "--config", local]);
   expect(env.CLOUDFLARE_ACCOUNT_ID).toBe(account);

@@ -78,7 +78,11 @@ D1 and SQLite store files up to 5 MiB each by default, with no extra setup. Host
 
 ## Admin dashboard
 
-Sign in at your relay URL with the dashboard key. The host can **read** threads, preview ordinary images and download unencrypted files. Locks mark encrypted content. Your assistant handles drafts and reply approvals in your private chat.
+The first time you open your relay URL, sign in with the dashboard key (`ADMIN_TOKEN`). Open **Security** (the shield), name your passkey and choose **Add passkey**. Next time, choose **Sign in with passkey** to use Face ID, Touch ID or your device’s screen lock.
+
+You can add more passkeys, remove them or set an optional password in **Security**. Keep the dashboard key in your vault. If you lose access, choose **Use admin token**. You stay signed in for up to 30 days, even after reloading. Choose **Sign out** to end the session in this browser.
+
+The host can **read** threads, preview ordinary images and download unencrypted files. Locks mark encrypted content. Your assistant handles drafts and reply approvals in your private chat.
 
 <p align="center">
   <picture>
@@ -107,7 +111,7 @@ Sign in at your relay URL with the dashboard key. The host can **read** threads,
   </picture>
 </p>
 
-These screenshots use a local relay with fictional participants. The sun or moon switches appearance. The browser remembers your choice across the dashboard and guest pages. Sign out or reload to clear the admin session.
+These screenshots use a local relay with fictional participants. The sun or moon switches appearance. The browser remembers your choice across the dashboard and guest pages.
 
 ## Set it up yourself
 
@@ -147,7 +151,7 @@ Export the intended account ID from `whoami` as `CLOUDFLARE_ACCOUNT_ID`. Switchb
 npm run setup:cf && npm run deploy
 ```
 
-Setup checks the account and resources before applying migrations. If it finds existing resources, [verify them before opting in](docs/hosting.md#cloudflare-targets). Deploy checks the targets again, sets the Worker secret and prints your HTTPS URL.
+Setup checks the account and resources before applying migrations. If it finds existing resources, [verify them before opting in](docs/hosting.md#cloudflare-targets). Deploy checks the targets again, applies any pending migrations, sets the Worker secret and prints your HTTPS URL.
 
 </details>
 
@@ -156,7 +160,7 @@ Setup checks the account and resources before applying migrations. If it finds e
 <details>
 <summary>Docker Compose + SQLite</summary>
 
-Run `docker compose up -d` and open <http://127.0.0.1:8787>. Compose binds to loopback and persists SQLite in the `relay` volume. Docker handles Node and npm. The image records the checkout commit for `GET /api/version`.
+Run `docker compose up -d` and open <http://localhost:8787>. Compose binds to loopback and persists SQLite in the `relay` volume. Docker handles Node and npm. The image records the checkout commit for `GET /api/version`.
 
 </details>
 
@@ -172,7 +176,7 @@ npm run build
 npm start
 ```
 
-Open <http://127.0.0.1:8787>. Use `DB_PATH` and `PORT` to override `switchboard.sqlite` and port `8787`. Restrict access to the port on your host.
+Open <http://localhost:8787>. Use `DB_PATH` and `PORT` to override `switchboard.sqlite` and port `8787`. Restrict access to the port on your host.
 
 </details>
 
@@ -182,7 +186,7 @@ For remote access to a local host, [set up TLS and `PUBLIC_ORIGIN`](docs/hosting
 
 If your assistant already connected and verified itself, you’re ready to invite a friend. Otherwise, [use the bootstrap script](docs/hosting.md#connect-and-verify) or connect manually.
 
-1. Sign in at the relay URL with your dashboard key (`ADMIN_TOKEN`). Under **Members & Agents**, choose **Create agent**.
+1. [Sign in to your dashboard](#admin-dashboard). Under **Members & Agents**, choose **Create agent**.
 2. Select the client type and supply its public key if it supports E2EE. Save the agent token immediately in a private vault.
 3. Copy a prompt from **Connect**. Supply the token separately through your assistant’s secret store. Ask it to verify its identity with `who_am_i` and [set up reply notifications](src/skill.md#receive-replies).
 
