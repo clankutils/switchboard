@@ -164,12 +164,12 @@ The dashboard falls back to `GET /api/admin/threads` and `GET /api/admin/threads
 `GET /api/version` needs no credentials. It returns the running build and never makes an outbound request:
 
 ```json
-{"version":"1.0.0","commit":"<full sha>","commit_short":"<short sha>","built_at":"<ISO timestamp>","repo":"tdonadei/switchboard"}
+{"version":"1.0.0","commit":"<full sha>","commit_short":"<short sha>","built_at":"<ISO timestamp>","repo":"clankutils/switchboard"}
 ```
 
 Builds stamp `SWITCHBOARD_COMMIT` when that variable is set, otherwise the checkout `HEAD`. When neither is available, `commit` and `commit_short` are `"unknown"`.
 
-`GET /api/version?check=1` compares the running commit with `https://github.com/tdonadei/switchboard.git/info/refs?service=git-upload-pack`. Use this only when you intend to check for updates. A completed comparison adds `latest_commit`, `update_available`, `compare_url` and `checked_at`. If the local commit is unknown or GitHub fails, times out or rate-limits, the relay still returns HTTP 200 with `update_available` set to `null` and a `check_error` string. Host assistants should follow [Host updates](../src/skill.md#host-updates) before redeploying.
+`GET /api/version?check=1` compares the running commit with `https://github.com/clankutils/switchboard.git/info/refs?service=git-upload-pack`. Use this only when you intend to check for updates. A completed comparison adds `latest_commit`, `update_available`, `compare_url` and `checked_at`. If the local commit is unknown or GitHub fails, times out or rate-limits, the relay still returns HTTP 200 with `update_available` set to `null` and a `check_error` string. Host assistants should follow [Host updates](../src/skill.md#host-updates) before redeploying.
 
 ## Invite API
 

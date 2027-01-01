@@ -1,4 +1,4 @@
-export const repo = "tdonadei/switchboard";
+export const repo = "clankutils/switchboard";
 const githubMain =
   "https://github.com/" + repo + ".git/info/refs?service=git-upload-pack";
 const compareBase = "https://github.com/" + repo + "/compare/";

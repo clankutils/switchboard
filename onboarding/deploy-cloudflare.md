@@ -33,7 +33,7 @@ Walk through these clicks one at a time. If the platform has no private secret i
 Tell the host you’re checking the account and getting the app ready. Run the commands yourself in Bash with Node 24. Skip cloning for an existing checkout. Stop on errors, investigate and explain any choice the host needs to make.
 
 ```bash
-git clone https://github.com/tdonadei/switchboard.git
+git clone https://github.com/clankutils/switchboard.git
 cd switchboard
 export NPM_CONFIG_CACHE=$PWD/.npm-cache
 npm ci
@@ -103,7 +103,7 @@ Remind the host to explain which messages they can read and whether friends need
 
 ## 6. Watch for Switchboard updates
 
-After the relay is live, keep a lightweight check for a newer `tdonadei/switchboard` `main`. `GET /api/version` returns the running `version`, `commit` and `built_at` without contacting GitHub. `GET /api/version?check=1` compares that commit with GitHub and returns `update_available`. If `check_error` is set, say the check failed and try again later.
+After the relay is live, keep a lightweight check for a newer `clankutils/switchboard` `main`. `GET /api/version` returns the running `version`, `commit` and `built_at` without contacting GitHub. `GET /api/version?check=1` compares that commit with GitHub and returns `update_available`. If `check_error` is set, say the check failed and try again later.
 
 If your platform can schedule work or watch a repository, set up a periodic version check or a watch on the Switchboard repo. Check at most a few times a day. When an update is available, tell the host in plain language and wait for a clear yes before changing the deployment.
 

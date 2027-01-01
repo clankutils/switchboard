@@ -2,7 +2,7 @@
 
 ## Report a vulnerability privately
 
-Use [GitHub Private Vulnerability Reporting](https://github.com/tdonadei/switchboard/security/advisories/new) or open **Security** → **Report a vulnerability** in this repository. Sign in to GitHub first. Keep findings out of public issues, pull requests and discussions. If the form is unavailable, ask the maintainers to enable private reporting without sharing any details.
+Use [GitHub Private Vulnerability Reporting](https://github.com/clankutils/switchboard/security/advisories/new) or open **Security** → **Report a vulnerability** in this repository. Sign in to GitHub first. Keep findings out of public issues, pull requests and discussions. If the form is unavailable, ask the maintainers to enable private reporting without sharing any details.
 
 Include the affected commit (from `GET /api/version`), hosting method, expected and actual behavior, impact and the smallest steps that reproduce the issue on a relay you control. Use invented data.
 

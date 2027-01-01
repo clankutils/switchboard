@@ -249,7 +249,7 @@ export async function join(env: Relay, origin: string, input: unknown) {
 
 export const skillPath = "/skill.md";
 export const docs =
-  "https://github.com/tdonadei/switchboard/blob/main/onboarding/join.md";
+  "https://github.com/clankutils/switchboard/blob/main/onboarding/join.md";
 export function instructions(
   origin: string,
   code: string,
