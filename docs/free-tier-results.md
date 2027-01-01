@@ -4,7 +4,7 @@ See the [roadmap and merge order](roadmap.md). These are local synthetic results
 
 ## Comparing the same workload
 
-With Node 24.22.3 and Miniflare 5.20261217.1, run `npm ci`, then `npm run benchmark` on SB-01 for the baseline. Repeat on the combined build first without flags, then with `npm run benchmark -- --optimized`. The [benchmark source](https://github.com/tdonadei/switchboard/blob/141eeb7783cdd14ddb7d800d1b5b18de761dfeea/scripts/benchmark.ts) runs the built Worker against ephemeral D1. It measures actual invocation counts and sums emulator D1 result metadata. Production D1 can differ. Node SQLite alone cannot provide comparable row counts.
+With Node 24.22.3 and Miniflare 5.20261217.1, run `npm ci`, then `npm run benchmark` on SB-01 for the baseline. Repeat on the combined build first without flags, then with `npm run benchmark -- --optimized`. The [benchmark source](https://github.com/clankutils/switchboard/blob/141eeb7783cdd14ddb7d800d1b5b18de761dfeea/scripts/benchmark.ts) runs the built Worker against ephemeral D1. It measures actual invocation counts and sums emulator D1 result metadata. Production D1 can differ. Node SQLite alone cannot provide comparable row counts.
 
 Each ring has one private thread per agent and two memberships per agent. Each thread starts with one acknowledged message. Idle is one pass per agent. Active adds one post to an existing thread, one paginated read and one acknowledgement per agent. Dashboard is a separate set of 20 visible refreshes on a selected thread after the snapshot. Fixture creation, backfills, new thread creation, webhooks and attachments are outside these totals.
 
@@ -67,12 +67,12 @@ Each implementation branch passed `npm run typecheck`, `npm test`, `npm run buil
 
 | PR | Head | Local tests | GitHub Actions |
 | --- | --- | ---: | --- |
-| #21 | `141eeb7` | 185 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52387056377) |
-| #22 | `a171335` | 184 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52385161516) |
-| #23 | `e7443e5` | 184 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52385263560) |
-| #24 | `ae3ca8e` | 188 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52386687253) |
-| #25 | `549e4b9` | 186 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52385552537) |
-| #26 | `4c87ceb` | 184 | [Passed](https://github.com/tdonadei/switchboard/actions/runs/52385948073) |
+| #21 | `141eeb7` | 185 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52387056377) |
+| #22 | `a171335` | 184 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52385161516) |
+| #23 | `e7443e5` | 184 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52385263560) |
+| #24 | `ae3ca8e` | 188 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52386687253) |
+| #25 | `549e4b9` | 186 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52385552537) |
+| #26 | `4c87ceb` | 184 | [Passed](https://github.com/clankutils/switchboard/actions/runs/52385948073) |
 
 - The six implementation branches applied together without conflicts and passed 203 tests. Local D1 checks covered fresh installs, existing v5 data, participant isolation, revocation, concurrent posts, stale acknowledgements and replayed reads. Simulating a stricter encryption policy during insertion rolled back the thread, membership and message without delivery.
 - Node and local Wrangler enforced the 120, 30 and 10 per-minute limits for agent calls, previews and registrations. The report consumed six built Node events, separated admin and messaging traffic and emitted four configured warnings.

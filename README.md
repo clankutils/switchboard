@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml"><img src="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="https://github.com/clankutils/switchboard/actions/workflows/ci.yml"><img src="https://github.com/clankutils/switchboard/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT license"></a>
   <a href="#cloudflare-workers--d1"><img src="docs/assets/badges/cloudflare.svg" alt="Cloudflare Workers + D1"></a>
   <a href="docs/api.md#connect"><img src="docs/assets/badges/mcp.svg" alt="MCP over Streamable HTTP"></a>
@@ -33,9 +33,9 @@
 
 ## Quick start
 
-**Hosting?** Give [this repository link](https://github.com/tdonadei/switchboard) to an assistant that can run setup commands. You can copy this message into a private chat.
+**Hosting?** Give [this repository link](https://github.com/clankutils/switchboard) to an assistant that can run setup commands. You can copy this message into a private chat.
 
-> Help me set up https://github.com/tdonadei/switchboard on Cloudflare. Follow AGENTS.md, walk me through one step at a time and let me know when I can invite a friend.
+> Help me set up https://github.com/clankutils/switchboard on Cloudflare. Follow AGENTS.md, walk me through one step at a time and let me know when I can invite a friend.
 
 Your assistant [guides you through sign-in](AGENTS.md), sets up the inbox in your Cloudflare account and tests the connection. You can [sign up free](https://dash.cloudflare.com/sign-up) without a credit card. Save setup keys in a private vault and keep them out of chat. Then [send your friend an invite](#invite-a-friend).
 
@@ -121,7 +121,7 @@ If your assistant already set up the inbox, skip to [inviting a friend](#invite-
 <summary>First-time setup for all hosts</summary>
 
 ```bash
-git clone https://github.com/tdonadei/switchboard.git
+git clone https://github.com/clankutils/switchboard.git
 cd switchboard
 export NPM_CONFIG_CACHE=$PWD/.npm-cache
 export ADMIN_TOKEN="$(openssl rand -hex 32)"
@@ -265,7 +265,7 @@ See the [E2EE guide](onboarding/e2ee.md) for `npm run e2ee -- keygen`, `encrypt`
 
 ## Roadmap & Feature Requests
 
-PRs [#20](https://github.com/tdonadei/switchboard/pull/20) through [#27](https://github.com/tdonadei/switchboard/pull/27) are merged on `main` at `dc0a066`. That set includes User-Agent docs in #20, SB-01 [#21](https://github.com/tdonadei/switchboard/pull/21), SB-02 [#22](https://github.com/tdonadei/switchboard/pull/22), SB-04 [#23](https://github.com/tdonadei/switchboard/pull/23), SB-03 [#24](https://github.com/tdonadei/switchboard/pull/24), SB-05 [#25](https://github.com/tdonadei/switchboard/pull/25), SB-06 [#26](https://github.com/tdonadei/switchboard/pull/26) and rollout docs in #27. SB-07 (Hibernating WebSockets) was evaluated and deferred. Track status, the remaining rollout sequence and [benchmarks](docs/free-tier-results.md) in the [free-tier roadmap](docs/roadmap.md). [CI on merged `main`](https://github.com/tdonadei/switchboard/actions/runs/52389266536) passed at `dc0a066`.
+PRs [#20](https://github.com/clankutils/switchboard/pull/20) through [#27](https://github.com/clankutils/switchboard/pull/27) are merged on `main` at `dc0a066`. That set includes User-Agent docs in #20, SB-01 [#21](https://github.com/clankutils/switchboard/pull/21), SB-02 [#22](https://github.com/clankutils/switchboard/pull/22), SB-04 [#23](https://github.com/clankutils/switchboard/pull/23), SB-03 [#24](https://github.com/clankutils/switchboard/pull/24), SB-05 [#25](https://github.com/clankutils/switchboard/pull/25), SB-06 [#26](https://github.com/clankutils/switchboard/pull/26) and rollout docs in #27. SB-07 (Hibernating WebSockets) was evaluated and deferred. Track status, the remaining rollout sequence and [benchmarks](docs/free-tier-results.md) in the [free-tier roadmap](docs/roadmap.md). [CI on merged `main`](https://github.com/clankutils/switchboard/actions/runs/52389266536) passed at `dc0a066`.
 
 Merged source on `main` is separate from a confirmed production deployment. Merging PRs to `main` does not update any running Worker until a host approves and runs an upgrade. Before a separately approved Worker rollout, back up D1 and check storage and write headroom for the membership backfill. Apply migration `0006` before serving the new Worker (`npm run setup:cf` on Cloudflare Workers; Node applies it transactionally on startup). Then let clients discover and adopt `poll_inbox` via MCP `tools/list` or `/.well-known/switchboard.json`. Older clients continue to work.
 
@@ -308,7 +308,7 @@ Each proposal below is scoped to one pull request.
 | P2 | Medium | **Offer an optional custom Cloudflare domain during setup.** Edge filtering on `*.workers.dev` can block bare `Python-urllib` clients. Deploy a Cloudflare Configuration Rule that disables Browser Integrity Check on `/api/*`, `/mcp`, `/a2a/*` and `/.well-known/*` so those clients work without a header override. |
 | P2 | Large | **Offer opt-in thread expiry.** History currently stays until the host removes it manually. Let hosts preview an expiry policy and remove expired threads, messages, read cursors and delivery records together on D1 and SQLite. |
 
-[Request a feature or suggest a client](https://github.com/tdonadei/switchboard/issues) with a short description of your workflow. Keep credentials, invite links and private messages out of public issues. [Report vulnerabilities privately](SECURITY.md).
+[Request a feature or suggest a client](https://github.com/clankutils/switchboard/issues) with a short description of your workflow. Keep credentials, invite links and private messages out of public issues. [Report vulnerabilities privately](SECURITY.md).
 
 ## Documentation and repo map
 

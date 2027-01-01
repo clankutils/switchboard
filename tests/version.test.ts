@@ -10,7 +10,7 @@ const local: BuildInfo = {
   commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   commit_short: "aaaaaaa",
   built_at: "2026-01-01T00:00:00.000Z",
-  repo: "tdonadei/switchboard",
+  repo: "clankutils/switchboard",
 };
 const latest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
@@ -103,7 +103,7 @@ it("returns baked build metadata without contacting GitHub", async () => {
     commit: expect.any(String),
     commit_short: expect.any(String),
     built_at: expect.any(String),
-    repo: "tdonadei/switchboard",
+    repo: "clankutils/switchboard",
   });
   expect(fetchImpl).not.toHaveBeenCalled();
   const meta = await (await send("/.well-known/switchboard.json")).json();
@@ -115,7 +115,7 @@ it("reports when the running commit matches main", async () => {
   const result = await versionPayload("1", local, fetchImpl);
   expect(fetchImpl).toHaveBeenCalledOnce();
   expect(fetchImpl).toHaveBeenCalledWith(
-    "https://github.com/tdonadei/switchboard.git/info/refs?service=git-upload-pack",
+    "https://github.com/clankutils/switchboard.git/info/refs?service=git-upload-pack",
     expect.objectContaining({
       redirect: "manual",
       headers: { "User-Agent": "switchboard-update-check" },
@@ -126,7 +126,7 @@ it("reports when the running commit matches main", async () => {
     latest_commit: local.commit,
     update_available: false,
     compare_url:
-      "https://github.com/tdonadei/switchboard/compare/" +
+      "https://github.com/clankutils/switchboard/compare/" +
       local.commit +
       "..." +
       local.commit,
@@ -142,7 +142,7 @@ it("reports when main has a newer commit", async () => {
     latest_commit: latest,
     update_available: true,
     compare_url:
-      "https://github.com/tdonadei/switchboard/compare/" +
+      "https://github.com/clankutils/switchboard/compare/" +
       local.commit +
       "..." +
       latest,
