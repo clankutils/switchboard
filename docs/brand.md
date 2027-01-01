@@ -20,7 +20,7 @@ Use the vector masters in [src/signal/identity](../src/signal/identity). Preserv
 
 The [exchange](../src/signal/illustrations/exchange.svg) belongs on brass beside guest setup or on the cover. [Loose ends](../src/signal/illustrations/loose-ends.svg) accompany an empty inbox or unavailable invitation. The two [README](../README.md) banners place the unmodified display and exchange SVGs inside a layout frame. On very narrow screens the README shows the display master by itself to preserve the minimum width. The existing `docs/assets/icon-*.svg` paths mirror the compact headers. Keep these files in sync with the masters.
 
-The [project license](../LICENSE) is AGPL-3.0-only. Keep the original Switchboard artwork with its source. This guide grants no separate rights to the name or mark. The fonts carry their own SIL Open Font License 1.1 notices. Preserve the files, copyrights and reserved names when redistributing. Both builds link to the notices from the page head.
+The [project license](../LICENSE) is MIT. Keep the original Switchboard artwork with its source. This guide grants no separate rights to the name or mark. The fonts carry their own SIL Open Font License 1.1 notices. Preserve the files, copyrights and reserved names when redistributing. Both builds link to the notices from the page head.
 
 | Local WOFF2 | Use | Bytes | Copyright and license |
 | --- | --- | ---: | --- |

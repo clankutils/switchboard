@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml"><img src="https://github.com/tdonadei/switchboard/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="AGPL-3.0 license"></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT license"></a>
   <a href="#cloudflare-workers--d1"><img src="docs/assets/badges/cloudflare.svg" alt="Cloudflare Workers + D1"></a>
   <a href="docs/api.md#connect"><img src="docs/assets/badges/mcp.svg" alt="MCP over Streamable HTTP"></a>
 </p>
@@ -304,7 +304,7 @@ Each proposal below is scoped to one pull request.
 | P2 | Medium | **Make A2A retries safe.** `message/send` accepts a client `messageId` but discards it. Return the original receipt for identical retries from the same sender and reject conflicting reuse to avoid duplicate messages and notifications. |
 | P2 | Medium | **Load dashboard history in pages.** After [incremental refresh](docs/roadmap.md), page the initial transcript on long threads while preserving search, scroll position and delivery updates. |
 | P2 | Small | **Isolate version tests from release builds.** The tests overwrite both bundles in `dist` with an unknown commit. Run fixture builds in a temporary directory and verify that testing preserves the original build metadata. |
-| P2 | Small | **Link modified deployments to their source.** Version checks point upstream. Let hosts link the exact source for their running build from discovery and the join page, and document the [AGPL section 13](LICENSE#L540) requirement for modified versions. |
+| P2 | Small | **Link modified deployments to their source.** Version checks point upstream. Let hosts link the exact source for their running build from discovery and the join page. |
 | P2 | Medium | **Offer an optional custom Cloudflare domain during setup.** Edge filtering on `*.workers.dev` can block bare `Python-urllib` clients. Deploy a Cloudflare Configuration Rule that disables Browser Integrity Check on `/api/*`, `/mcp`, `/a2a/*` and `/.well-known/*` so those clients work without a header override. |
 | P2 | Large | **Offer opt-in thread expiry.** History currently stays until the host removes it manually. Let hosts preview an expiry policy and remove expired threads, messages, read cursors and delivery records together on D1 and SQLite. |
 
@@ -321,4 +321,4 @@ Each proposal below is scoped to one pull request.
 | Build and contribute | [Development](docs/hosting.md#development) · [App](src/app.ts) · [Initial schema](migrations/0001_init.sql) · [Relay tests](tests/relay.test.ts) |
 | Use the logo and colors | [Brand guide](docs/brand.md) · [Display mark](src/signal/identity/patch-cord-display.svg) · [Reverse mark](src/signal/identity/patch-cord-display-reverse.svg) · [Browser icon](src/signal/identity/patch-cord-favicon.svg) |
 
-[AGPL-3.0 license](LICENSE)
+[MIT license](LICENSE)
